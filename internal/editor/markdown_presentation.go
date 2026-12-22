@@ -12,9 +12,17 @@ type markdownRenderCache struct {
 	lines      []markdownPresentedLine
 }
 
+type markdownByteKind byte
+
+const (
+	markdownText markdownByteKind = iota
+	markdownHidden
+	markdownGrid
+)
+
 type markdownPresentedLine struct {
 	source string
-	hidden []bool
+	kind   []markdownByteKind
 	table  *markdownTableDisplay
 }
 
@@ -50,7 +58,7 @@ func buildMarkdownRenderCache(buf *buffer.Buffer) markdownRenderCache {
 		sourceLines[lineNum] = source
 		lines[lineNum] = markdownPresentedLine{
 			source: source,
-			hidden: make([]bool, len(source)),
+			kind:   make([]markdownByteKind, len(source)),
 		}
 		lines[lineNum].hideLinkMarkup()
 	}
@@ -76,14 +84,14 @@ func (line *markdownPresentedLine) hideLinkMarkup() {
 
 func (line *markdownPresentedLine) hide(start, end int) {
 	start = max(0, start)
-	end = min(end, len(line.hidden))
+	end = min(end, len(line.kind))
 	for i := start; i < end; i++ {
-		line.hidden[i] = true
+		line.kind[i] = markdownHidden
 	}
 }
 
 func (line *markdownPresentedLine) presentedRune(sourceByte int, sourceRune rune) (rune, bool) {
-	if sourceByte >= 0 && sourceByte < len(line.hidden) && line.hidden[sourceByte] {
+	if sourceByte >= 0 && sourceByte < len(line.kind) && line.kind[sourceByte] == markdownHidden {
 		return 0, false
 	}
 	return sourceRune, true

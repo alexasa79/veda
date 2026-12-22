@@ -73,6 +73,9 @@ func (line *markdownPresentedLine) buildTableDisplay(table markdownTable, rowInd
 		display.glyphs = append(display.glyphs, markdownDisplayRune{r, source, column, grid, synthetic})
 		if !synthetic {
 			display.columns[source] = column
+			if grid && source < len(line.source) {
+				line.kind[source] = markdownGrid
+			}
 		}
 		column += wrapRuneWidth(r)
 	}
@@ -151,6 +154,7 @@ func (line *markdownPresentedLine) buildTableDisplay(table markdownTable, rowInd
 	display.columns[len(line.source)] = column
 	for pos := len(line.source) - 1; pos >= 0; pos-- {
 		if display.columns[pos] < 0 {
+			line.kind[pos] = markdownHidden
 			display.columns[pos] = display.columns[pos+1]
 		}
 	}

@@ -15,7 +15,7 @@ func TestMarkdownSelectionHighlighting(t *testing.T) {
 		_, selBg, _ := selectionStyle.Decompose()
 
 		// Move to "this" in the link
-		for i := 0; i < 7; i++ {
+		for range "Check " {
 			te.ExecuteCommand("right")
 		}
 

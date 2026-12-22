@@ -79,7 +79,7 @@ func TestVisualModeMarkdownRendering(t *testing.T) {
 		_, selBg, _ := selectionStyle.Decompose()
 
 		// Move to start of "this"
-		for i := 0; i < 11; i++ {
+		for range "Check out " {
 			te.ExecuteCommand("right")
 		}
 
