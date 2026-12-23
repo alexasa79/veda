@@ -530,9 +530,6 @@ This is a **bold** text.
 		virtualCursors := te.GetVirtualCursors()
 		for i, vc := range virtualCursors {
 			screenX := lineNumWidth + vc.X
-			if presentation := te.markdownPresentedLine(vc.Y); presentation != nil {
-				screenX = lineNumWidth + presentation.displayWidth(0, vc.X)
-			}
 			char, style := te.mockScreen.GetCell(screenX, vc.Y)
 			if style.Bg != virtualCursorBg {
 				t.Errorf("Virtual cursor %d at (%d,%d) doesn't have expected background. Got %v, expected %v, char '%c'",
@@ -553,9 +550,6 @@ This is a **bold** text.
 		virtualCursors = te.GetVirtualCursors()
 		for i, vc := range virtualCursors {
 			screenX := lineNumWidth + vc.X
-			if presentation := te.markdownPresentedLine(vc.Y); presentation != nil {
-				screenX = lineNumWidth + presentation.displayWidth(0, vc.X)
-			}
 			char, _ := te.mockScreen.GetCell(screenX, vc.Y)
 			t.Logf("  Cursor %d: (%d, %d) on character '%c'", i, vc.X, vc.Y, char)
 		}

@@ -14,6 +14,9 @@ func (e *Editor) executeOperatorWithTextObjectForAllCursors(op Operator, textObj
 		return nil // No buffer, nothing to operate on
 	}
 
+	e.mapCursors(e.rawX)
+	defer e.mapCursors(e.presentedX)
+
 	// Special handling for yank operator
 	if _, isYank := op.(YankOperator); isYank && len(e.virtualCursors) > 0 {
 		return e.executeYankForAllCursors(textObj)

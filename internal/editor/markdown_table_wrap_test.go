@@ -48,7 +48,7 @@ func TestMarkdownTableRewrapCyclesWidthsAndRestoresRows(t *testing.T) {
 		}
 	}
 	buf := te.CurrentBuffer()
-	if !strings.HasPrefix(buf.CursorIterator.Line()[buf.CursorX:], "graphs") {
+	if !strings.HasPrefix(buf.CursorIterator.Line()[te.RawCursorX():], "graphs") {
 		t.Fatalf("cursor lost word: %q at %d", buf.CursorIterator.Line(), buf.CursorX)
 	}
 	narrowRow, narrowX := buf.CursorIterator.LineNumber(), buf.CursorX
@@ -68,7 +68,7 @@ func TestMarkdownTableRewrapCyclesWidthsAndRestoresRows(t *testing.T) {
 	if !strings.Contains(wide, "used for non-weighted graphs with many vertices") {
 		t.Fatalf("cell text changed: %q", wide)
 	}
-	if !strings.HasPrefix(buf.CursorIterator.Line()[buf.CursorX:], "graphs") {
+	if !strings.HasPrefix(buf.CursorIterator.Line()[te.RawCursorX():], "graphs") {
 		t.Fatal("wide cursor lost word")
 	}
 	if err := te.ExecuteCommand("undo"); err != nil {
@@ -155,14 +155,14 @@ func TestMarkdownTableWrapPreservesVirtualCursors(t *testing.T) {
 	te.config.VerticalRulers = []int{32}
 	te.SetCursorPosition(2, 1)
 	graphX := strings.Index(strings.Split(content, "\n")[1], "graphs")
-	original := []VirtualCursor{{X: graphX, Y: 1}, {X: 2, Y: 3}}
+	original := []VirtualCursor{{X: te.presentedX(1, graphX), Y: 1}, {X: 2, Y: 3}}
 	te.setVirtualCursorsFor(te.CurrentBuffer(), original)
 	if err := te.ExecuteCommand("rewrap-paragraph"); err != nil {
 		t.Fatal(err)
 	}
 	wrapped := strings.Split(te.GetBufferContent(), "\n")
 	cursors := te.GetVirtualCursors()
-	if !strings.HasPrefix(wrapped[cursors[0].Y][cursors[0].X:], "graphs") {
+	if !strings.HasPrefix(wrapped[cursors[0].Y][te.rawX(cursors[0].Y, cursors[0].X):], "graphs") {
 		t.Fatal("virtual cursor lost word")
 	}
 	if wrapped[cursors[1].Y] != "After" {

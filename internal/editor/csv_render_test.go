@@ -125,7 +125,7 @@ func TestCSVVerticalMovementPreservesDisplayedColumn(t *testing.T) {
 
 	te.ExecuteCommand("down")
 
-	if got := te.CurrentBuffer().CursorX; got != len("Alice,") {
+	if got := te.RawCursorX(); got != len("Alice,") {
 		t.Fatalf("cursor X after moving down = %d, want %d", got, len("Alice,"))
 	}
 }

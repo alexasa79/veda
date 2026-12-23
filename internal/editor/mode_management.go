@@ -114,18 +114,23 @@ func (e *Editor) handleCursorMode(ev *events.KeyEvent) {
 	}
 }
 
+// Undo history uses source positions, including for cursor-only changes.
+func (e *Editor) sourceCursorSnapshot() (buffer.CursorPos, []buffer.CursorPos) {
+	primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.RawCursorX()}
+	var cursors []buffer.CursorPos
+	for _, vc := range e.GetVirtualCursors() {
+		cursors = append(cursors, buffer.CursorPos{Line: vc.Y, Char: e.rawX(vc.Y, vc.X)})
+	}
+	return primary, cursors
+}
+
 // enterCursorMode switches to cursor mode
 func (e *Editor) enterCursorMode() {
 	// Start a composite history unit to group all virtual-cursor additions
 	if e.CurrentBuffer() != nil && e.CurrentBuffer().History != nil && !e.CurrentBuffer().History.HasActiveComposite() {
 		e.CurrentBuffer().History.StartComposite("Add virtual cursors")
 		// Record pre-cursor snapshot so undo restores to this state
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		v := make([]buffer.CursorPos, 0, len(e.virtualCursors))
-		for _, vc := range e.virtualCursors {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositeCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositeCursors(e.sourceCursorSnapshot())
 	}
 	e.mode = commands.CursorMode
 }
@@ -141,12 +146,7 @@ func (e *Editor) exitCursorMode() {
 	// If a composite for cursor mode is active, finalize it by storing the
 	// post-operation cursor snapshot and pushing to history.
 	if e.CurrentBuffer() != nil && e.CurrentBuffer().History != nil && e.CurrentBuffer().History.HasActiveComposite() {
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		v := make([]buffer.CursorPos, 0, len(e.virtualCursors))
-		for _, vc := range e.virtualCursors {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositePostCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositePostCursors(e.sourceCursorSnapshot())
 		e.CurrentBuffer().History.EndComposite()
 	}
 	e.mode = commands.NormalMode
@@ -159,20 +159,13 @@ func (e *Editor) clearVirtualCursors() {
 	if e.CurrentBuffer() != nil && e.CurrentBuffer().History != nil && !e.CurrentBuffer().History.HasActiveComposite() {
 		e.CurrentBuffer().History.StartComposite("Clear virtual cursors")
 		// Pre-state: current cursors
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		vlist := e.GetVirtualCursors()
-		v := make([]buffer.CursorPos, 0, len(vlist))
-		for _, vc := range vlist {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositeCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositeCursors(e.sourceCursorSnapshot())
 	}
 	// Apply the state change
 	e.clearVirtualCursorsFor(e.CurrentBuffer())
 	// Post-state: no virtual cursors
 	if e.CurrentBuffer() != nil && e.CurrentBuffer().History != nil && e.CurrentBuffer().History.HasActiveComposite() {
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		e.CurrentBuffer().History.SetActiveCompositePostCursors(primary, nil)
+		e.CurrentBuffer().History.SetActiveCompositePostCursors(e.sourceCursorSnapshot())
 		e.CurrentBuffer().History.EndComposite()
 	}
 }
@@ -204,13 +197,7 @@ func (e *Editor) addVirtualCursor() {
 		// if no active composite, start one capturing current state
 		// (this covers programmatic calls/tests)
 		e.CurrentBuffer().History.StartComposite("Add virtual cursors")
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		vlist := e.GetVirtualCursors()
-		v := make([]buffer.CursorPos, 0, len(vlist))
-		for _, vc := range vlist {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositeCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositeCursors(e.sourceCursorSnapshot())
 	}
 	e.appendVirtualCursorFor(e.CurrentBuffer(), cursor)
 
@@ -221,13 +208,7 @@ func (e *Editor) addVirtualCursor() {
 	// Update post-state snapshot continuously so undo can return to initial
 	// state after the entire add sequence.
 	if e.CurrentBuffer() != nil && e.CurrentBuffer().History != nil && e.CurrentBuffer().History.HasActiveComposite() {
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		vlist := e.GetVirtualCursors()
-		v := make([]buffer.CursorPos, 0, len(vlist))
-		for _, vc := range vlist {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositePostCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositePostCursors(e.sourceCursorSnapshot())
 	}
 }
 
@@ -252,12 +233,7 @@ func (e *Editor) removeLastVirtualCursor() {
 
 	// Update post-state snapshot in the active composite so a later undo still restores
 	if e.CurrentBuffer().History != nil && e.CurrentBuffer().History.HasActiveComposite() {
-		primary := buffer.CursorPos{Line: e.CurrentBuffer().CursorIterator.LineNumber(), Char: e.CurrentBuffer().CursorX}
-		v := make([]buffer.CursorPos, 0, len(newList))
-		for _, vc := range newList {
-			v = append(v, buffer.CursorPos{Line: vc.Y, Char: vc.X})
-		}
-		e.CurrentBuffer().History.SetActiveCompositePostCursors(primary, v)
+		e.CurrentBuffer().History.SetActiveCompositePostCursors(e.sourceCursorSnapshot())
 	}
 }
 
@@ -368,6 +344,10 @@ func (e *Editor) executeCommand() {
 
 	// Try to execute from the command registry
 	if e.commandRegistry.Has(cmd) {
+		if usesSourceCursors(cmd) {
+			e.mapCursors(e.rawX)
+			defer e.mapCursors(e.presentedX)
+		}
 		// If this command is marked to apply to all cursors and we have
 		// active virtual cursors (and are not in CursorMode), route through
 		// the multi-cursor executor so behavior matches key-initiated commands.
@@ -478,8 +458,15 @@ func (e *Editor) handleVariableAssignment(assignment string) {
 	}
 }
 
-// switchToInsertMode is a helper function to handle the common logic for entering insert mode
+func (e *Editor) resumeInsertMode() {
+	e.temporaryNormal = false
+	e.mapCursors(e.rawX)
+	e.switchToInsertMode()
+}
+
+// Callers enter Insert mode with source positions.
 func (e *Editor) switchToInsertMode() {
+	e.desiredColumn = -1
 	// Hide key hints when switching to insert mode
 	e.keyHintsPopup.Hide()
 	// Special case: terminal buffers use TerminalMode instead of InsertMode
@@ -576,6 +563,7 @@ func (e *Editor) enterTemporaryNormalMode(args []string) error {
 
 	// Switch to normal mode but mark it as temporary
 	e.mode = commands.NormalMode
+	e.mapCursors(e.presentedX)
 	e.temporaryNormal = true
 
 	// Don't end the insert session yet - we'll resume it
@@ -605,19 +593,21 @@ func (e *Editor) exitInsertMode(args []string) error {
 		e.CurrentBuffer().History.EndComposite()
 	}
 
-	e.mode = commands.NormalMode
-
-	// Visual selection is handled in the editor struct, not buffer
-
 	// Do not shift cursor left on exiting insert mode for terminal buffers
 	if !(e.CurrentBuffer() != nil && e.CurrentBuffer().IsInternal) {
 		// Adjust cursor position if needed (vim behavior)
 		// When exiting insert mode, vim moves cursor back one position
 		// unless we're at the beginning of the line
 		if e.CurrentBuffer().CursorX > 0 {
-			e.CurrentBuffer().CursorX--
+			buf := e.CurrentBuffer()
+			buf.CursorX = prevRuneStart(buf.CursorIterator.Line(), buf.CursorX)
 		}
 	}
+
+	e.mode = commands.NormalMode
+	// exit-insert-mode is executed once per cursor.
+	buf := e.CurrentBuffer()
+	buf.CursorX = e.presentedX(buf.CursorIterator.LineNumber(), buf.CursorX)
 
 	// Update syntax highlighting after all insert mode changes are complete
 	e.updateSyntaxHighlighting()
@@ -717,8 +707,8 @@ func (e *Editor) enterVisualMode(args []string) error {
 
 	// Set visual anchor at current cursor position
 	e.CurrentBuffer().VisualAnchorLine = e.CurrentBuffer().CursorIterator.LineNumber()
-	e.CurrentBuffer().VisualAnchorX = e.CurrentBuffer().CursorX
-	e.CurrentBuffer().VisualAnchorOffset = e.CurrentBuffer().CursorIterator.Position() + e.CurrentBuffer().CursorX
+	e.CurrentBuffer().VisualAnchorX = e.RawCursorX()
+	e.CurrentBuffer().VisualAnchorOffset = e.CurrentBuffer().CursorIterator.Position() + e.CurrentBuffer().VisualAnchorX
 
 	// Exit insert mode if we're in it
 	if e.CurrentBuffer().History != nil {

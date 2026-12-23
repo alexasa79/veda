@@ -57,7 +57,7 @@ func (e *Editor) openMarkdownLinkInNewWindow(args []string) error {
 // getMarkdownLinkAtCursor returns the link URL and line number (if any) at the current cursor position
 func (e *Editor) getMarkdownLinkAtCursor() (string, int) {
 	line := e.CurrentBuffer().CursorIterator.Line()
-	cursorX := e.CurrentBuffer().CursorX
+	cursorX := e.RawCursorX()
 
 	// Find all markdown links in the line
 	matches := markdownLinkRegex.FindAllStringSubmatchIndex(line, -1)

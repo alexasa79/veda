@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"strings"
 	"veda/internal/buffer"
 	"veda/internal/commands"
 )
@@ -9,13 +10,34 @@ func isWrapPadding(line WrappedLine) bool {
 	return !line.IsFirstLine && line.StartChar == line.EndChar && line.Text == ""
 }
 
-// A vertical move can land on hidden link markup or table padding.
+// Clamp the displayed offset when moving to a shorter line.
 func (e *Editor) finishLineMove() {
 	buf := e.CurrentBuffer()
-	if line := e.markdownPresentedLine(buf.CursorIterator.LineNumber()); line != nil {
-		buf.CursorX = line.cursorOffset(buf.CursorX)
+	if line := e.presentedLine(buf.CursorIterator.LineNumber()); line != nil {
+		buf.CursorX = line.atX(buf.CursorX).x
 	}
 	e.updateCursorState()
+}
+
+// Resolve the displayed column before moving, while the old row still
+// determines the table's horizontal scroll offset.
+func (e *Editor) moveToPresentedLine(wl WrappedLine) bool {
+	line := e.presentedLine(wl.LogicalLineNum)
+	if line == nil {
+		return false
+	}
+	buf := e.CurrentBuffer()
+	col := e.desiredColumn - buf.LineNumberWidth
+	if md := e.markdownPresentedLine(wl.LogicalLineNum); md != nil {
+		col += e.markdownTableOffset(md)
+		if md.table == nil {
+			col = md.displayWidth(0, wl.StartChar) + min(col, md.displayWidth(wl.StartChar, wl.EndChar))
+		}
+	}
+	buf.CursorIterator = buffer.NewBufferIteratorAtLine(buf, wl.LogicalLineNum)
+	buf.CursorX = line.atColumn(col).x
+	e.updateCursorState()
+	return true
 }
 
 func (e *Editor) moveUp(args []string) error {
@@ -40,6 +62,9 @@ func (e *Editor) moveUp(args []string) error {
 			newVisualLine--
 		}
 		if newVisualLine >= 0 {
+			if e.moveToPresentedLine(wrappedLines[newVisualLine]) {
+				return nil
+			}
 			newLogicalLine, newCharPos := e.MapVisualToLogical(newVisualLine, e.desiredColumn)
 
 			// Update cursor position
@@ -86,6 +111,9 @@ func (e *Editor) moveDown(args []string) error {
 			newVisualLine++
 		}
 		if newVisualLine < len(wrappedLines) {
+			if e.moveToPresentedLine(wrappedLines[newVisualLine]) {
+				return nil
+			}
 			newLogicalLine, newCharPos := e.MapVisualToLogical(newVisualLine, e.desiredColumn)
 
 			// Update cursor position
@@ -123,12 +151,8 @@ func (e *Editor) moveDown(args []string) error {
 
 func (e *Editor) moveLeft(args []string) error {
 	buf := e.CurrentBuffer()
-	if line := e.markdownPresentedLine(buf.CursorIterator.LineNumber()); line != nil {
-		if prev := line.visibleBefore(buf.CursorX); prev >= 0 {
-			buf.CursorX = prev
-		} else {
-			buf.CursorX = line.cursorOffset(0)
-		}
+	if line := e.presentedLine(buf.CursorIterator.LineNumber()); line != nil {
+		buf.CursorX = line.at(line.index(buf.CursorX) - 1).x
 	} else {
 		buf.CursorX = prevRuneStart(buf.CursorIterator.Line(), buf.CursorX)
 	}
@@ -139,9 +163,8 @@ func (e *Editor) moveLeft(args []string) error {
 
 func (e *Editor) moveRight(args []string) error {
 	buf := e.CurrentBuffer()
-	if line := e.markdownPresentedLine(buf.CursorIterator.LineNumber()); line != nil {
-		x := line.visibleAtOrAfter(buf.CursorX)
-		buf.CursorX = line.cursorOffset(nextRuneStart(line.source, x))
+	if line := e.presentedLine(buf.CursorIterator.LineNumber()); line != nil {
+		buf.CursorX = line.at(line.index(buf.CursorX) + 1).x
 	} else {
 		line := buf.CursorIterator.Line()
 		buf.CursorX = min(nextRuneStart(line, buf.CursorX), lastRuneStart(line))
@@ -162,8 +185,8 @@ func (e *Editor) wordForwardNoUnderscore(args []string) error {
 func (e *Editor) moveWordForward(includeUnderscore bool) error {
 	buf := e.CurrentBuffer()
 	row, x := buf.CursorIterator.LineNumber(), buf.CursorX
-	if e.markdownPresentationActive() {
-		row, x = e.nextMarkdownWord(row, x, includeUnderscore)
+	if line := e.presentedLine(row); line != nil {
+		row, x = e.nextPresentedWord(line, row, line.index(buf.CursorX), includeUnderscore)
 	} else if shouldStopAtEndOfLineWithOptions(buf, row, x, includeUnderscore) {
 		x = len(buf.CursorIterator.Line()) - 1
 	} else if next := FindNextWordBoundaryWithOptions(buf, row, x, includeUnderscore); next != nil {
@@ -187,8 +210,8 @@ func (e *Editor) wordBackwardNoUnderscore(args []string) error {
 func (e *Editor) moveWordBackward(includeUnderscore bool) error {
 	buf := e.CurrentBuffer()
 	row, x := buf.CursorIterator.LineNumber(), buf.CursorX
-	if e.markdownPresentationActive() {
-		row, x = e.previousMarkdownWord(row, x, includeUnderscore)
+	if line := e.presentedLine(row); line != nil {
+		row, x = e.previousPresentedWord(line, row, line.index(buf.CursorX), includeUnderscore)
 	} else if prev := FindPreviousWordBoundaryWithOptions(buf, row, x, includeUnderscore); prev != nil {
 		row, x = prev.StartLine, prev.StartChar
 	}
@@ -202,9 +225,6 @@ func (e *Editor) moveWordBackward(includeUnderscore bool) error {
 func (e *Editor) beginningOfLine(args []string) error {
 	buf := e.CurrentBuffer()
 	buf.CursorX = 0
-	if line := e.markdownPresentedLine(buf.CursorIterator.LineNumber()); line != nil {
-		buf.CursorX = line.cursorOffset(0)
-	}
 	e.desiredColumn = -1
 	e.updateCursorState()
 	return nil
@@ -213,8 +233,8 @@ func (e *Editor) beginningOfLine(args []string) error {
 func (e *Editor) endOfLine(args []string) error {
 	move := func() error {
 		buf := e.CurrentBuffer()
-		if line := e.markdownPresentedLine(buf.CursorIterator.LineNumber()); line != nil {
-			buf.CursorX = line.cursorOffset(len(line.source))
+		if line := e.presentedLine(buf.CursorIterator.LineNumber()); line != nil {
+			buf.CursorX = line.at(len(line) - 1).x
 		} else {
 			buf.CursorX = lastRuneStart(buf.CursorIterator.Line())
 		}
@@ -241,7 +261,7 @@ func (e *Editor) pageUp(args []string) error {
 
 	// Adjust cursor X if needed
 	line := e.CurrentBuffer().CursorIterator.Line()
-	if e.CurrentBuffer().CursorX > len(line) {
+	if e.CurrentBuffer().CursorX > len(line) && e.presentedLine(e.CurrentBuffer().CursorIterator.LineNumber()) == nil {
 		e.CurrentBuffer().CursorX = len(line)
 		if e.CurrentBuffer().CursorX > 0 {
 			e.CurrentBuffer().CursorX--
@@ -267,7 +287,7 @@ func (e *Editor) pageDown(args []string) error {
 
 	// Adjust cursor X if needed
 	line := e.CurrentBuffer().CursorIterator.Line()
-	if e.CurrentBuffer().CursorX > len(line) {
+	if e.CurrentBuffer().CursorX > len(line) && e.presentedLine(e.CurrentBuffer().CursorIterator.LineNumber()) == nil {
 		e.CurrentBuffer().CursorX = len(line)
 		if e.CurrentBuffer().CursorX > 0 {
 			e.CurrentBuffer().CursorX--
@@ -316,7 +336,9 @@ func (e *Editor) goToEnd(args []string) error {
 		// Move to end of line (normal mode: last character)
 		lastLine := e.CurrentBuffer().CursorIterator.Line()
 		e.CurrentBuffer().CursorX = len(lastLine)
-		if e.CurrentBuffer().CursorX > 0 && e.mode == commands.NormalMode {
+		if line := e.presentedLine(targetLine); line != nil {
+			e.CurrentBuffer().CursorX = line.at(len(line) - 1).x
+		} else if e.CurrentBuffer().CursorX > 0 && e.mode == commands.NormalMode {
 			e.CurrentBuffer().CursorX--
 		}
 	}
@@ -365,28 +387,35 @@ func (e *Editor) moveToCharacter(args []string, till bool) error {
 		return nil
 	}
 	buf := e.CurrentBuffer()
-	line := e.markdownPresentedLine(buf.CursorIterator.LineNumber())
-	text := buf.CursorIterator.Line()
-	prev := buf.CursorX
-	if line != nil {
-		prev = line.cursorOffset(prev)
-	}
-	start := nextRuneStart(text, prev)
-	for glyph := range line.renderedRunes(text[start:], start) {
-		if glyph.synthetic || glyph.source == prev {
-			continue
-		}
-		if string(glyph.r) == args[0] || (glyph.grid && glyph.r == '┃' && args[0] == "|") {
-			buf.CursorX = glyph.source
-			if till {
-				buf.CursorX = prev
+	if line := e.presentedLine(buf.CursorIterator.LineNumber()); line != nil {
+		i := line.index(buf.CursorX) + 1
+		for ; i < len(line); i++ {
+			glyph := line[i]
+			if string(glyph.r) == args[0] || (glyph.grid && glyph.r == '┃' && args[0] == "|") {
+				break
 			}
-			e.desiredColumn = -1
-			e.updateCursorState()
-			break
 		}
-		prev = glyph.source
+		if i >= len(line) {
+			return nil
+		}
+		if till {
+			i--
+		}
+		buf.CursorX = line[i].x
+	} else {
+		text := buf.CursorIterator.Line()
+		start := nextRuneStart(text, buf.CursorX)
+		i := strings.Index(text[start:], args[0])
+		if i < 0 {
+			return nil
+		}
+		buf.CursorX = start + i
+		if till {
+			buf.CursorX = prevRuneStart(text, buf.CursorX)
+		}
 	}
+	e.desiredColumn = -1
+	e.updateCursorState()
 	return nil
 }
 

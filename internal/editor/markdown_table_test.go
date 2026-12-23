@@ -59,7 +59,7 @@ func TestMarkdownTableFormattingPreservesCellContent(t *testing.T) {
 	if got := te.GetBufferContent(); got != want {
 		t.Fatalf("formatted table:\n%s\nwant:\n%s", got, want)
 	}
-	if line, x := te.CurrentBuffer().CursorIterator.LineNumber(), te.CurrentBuffer().CursorX; line != 2 || x != 12 {
+	if line, x := te.CurrentBuffer().CursorIterator.LineNumber(), te.RawCursorX(); line != 2 || x != 12 {
 		t.Fatalf("cursor = (%d, %d), want (2, 12)", line, x)
 	}
 }
@@ -83,7 +83,7 @@ func TestMarkdownTableFormattingUndoRedo(t *testing.T) {
 	if got := te.GetBufferContent(); got != content {
 		t.Fatalf("undo content = %q, want %q", got, content)
 	}
-	if got := te.CurrentBuffer().CursorX; got != 11 {
+	if got := te.RawCursorX(); got != 11 {
 		t.Fatalf("undo cursor X = %d, want 11", got)
 	}
 	if err := te.ExecuteCommand("redo"); err != nil {

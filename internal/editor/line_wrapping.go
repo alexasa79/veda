@@ -348,12 +348,17 @@ func (e *Editor) GetCursorVisualPosition() (visualLine, visualCol int) {
 		e.CurrentBuffer().ViewIterator.LineNumber(), len(wrappedLines), e.CurrentBuffer().CursorIterator.LineNumber(), e.CurrentBuffer().CursorX)
 
 	cursorLogicalLine := e.CurrentBuffer().CursorIterator.LineNumber()
-	cursorX := e.CurrentBuffer().CursorX
+	cursorX := e.RawCursorX()
 	presentation := e.markdownPresentedLine(cursorLogicalLine)
 
 	// Find which wrapped line contains the cursor
 	for i, wl := range wrappedLines {
 		if wl.LogicalLineNum == cursorLogicalLine && !isWrapPadding(wl) {
+			if presentation != nil && presentation.table != nil {
+				buf := e.CurrentBuffer()
+				column := presentation.table.glyphs.atX(buf.CursorX).column
+				return i, buf.LineNumberWidth + column - e.markdownTableOffset(presentation)
+			}
 			// Check if cursor is in this wrapped segment
 			if cursorX >= wl.StartChar && cursorX < wl.EndChar {
 				visualLine = i
@@ -468,7 +473,8 @@ func (e *Editor) MapVisualToLogical(visualLine, visualCol int) (logicalLine, cha
 	logicalLine = wl.LogicalLineNum
 	if e.csvPresentationActive() {
 		textCol := max(0, visualCol-e.CurrentBuffer().LineNumberWidth)
-		return logicalLine, e.csvTable().sourceOffset(logicalLine, textCol)
+		line := e.presentedLine(logicalLine)
+		return logicalLine, line.atColumn(textCol).source
 	}
 
 	// Convert visual column to character position

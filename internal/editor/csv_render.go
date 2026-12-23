@@ -33,7 +33,6 @@ type csvRow struct {
 
 type csvField struct {
 	value         string
-	start         int
 	end           int
 	sourceOffsets []int
 }
@@ -76,7 +75,7 @@ func parseCSVTable(content string) csvTable {
 			for len(table.widths) <= column {
 				table.widths = append(table.widths, 0)
 			}
-			width := csvTextWidth(field.value)
+			width := wrapTextWidth(field.value)
 			if width > table.widths[column] {
 				table.widths[column] = width
 			}
@@ -116,7 +115,6 @@ func parseCSVRow(line string) csvRow {
 		}
 		fields[i] = csvField{
 			value:         value,
-			start:         r.start,
 			end:           r.end,
 			sourceOffsets: offsets,
 		}
@@ -193,18 +191,6 @@ func runeSourceOffsets(text string, start int) []int {
 	return offsets
 }
 
-func csvTextWidth(text string) int {
-	width := 0
-	for _, r := range text {
-		if r == '\t' {
-			width += 4
-		} else {
-			width++
-		}
-	}
-	return width
-}
-
 func (t csvTable) row(lineNum int) csvRow {
 	if lineNum < 0 || lineNum >= len(t.rows) {
 		return csvRow{}
@@ -212,77 +198,37 @@ func (t csvTable) row(lineNum int) csvRow {
 	return t.rows[lineNum]
 }
 
-func (t csvTable) displayColumn(lineNum, sourceOffset int) int {
-	row := t.row(lineNum)
-	if !row.valid {
-		return csvTextWidth(row.raw[:min(max(sourceOffset, 0), len(row.raw))])
+// Build only the requested row so a wide field doesn't expand every CSV
+// record in memory. Padding and the column gap map to the field boundary.
+func (t csvTable) presentedLine(rowNum int) presentedLine {
+	if rowNum < 0 || rowNum >= len(t.rows) {
+		return nil
 	}
-
+	row := t.rows[rowNum]
+	line := make(presentedLine, 0, len(row.raw))
 	x := 0
-	for column, field := range row.fields {
-		if sourceOffset < field.start {
-			return x
+	if !row.valid || row.raw == "" {
+		for source, r := range row.raw {
+			line.add(r, source, false, false)
 		}
-		if sourceOffset < field.end {
-			fieldX := 0
-			runes := []rune(field.value)
-			for i, offset := range field.sourceOffsets {
-				if sourceOffset <= offset {
-					return x + fieldX
-				}
-				fieldX += csvRuneWidth(runes[i])
-			}
-			return x + csvTextWidth(field.value)
+		return line
+	}
+	for col, field := range row.fields {
+		end := x + t.widths[col]
+		if col+1 < len(row.fields) {
+			end += csvColumnGap
+		} else if field.value == "" {
+			end = max(end, x+1)
 		}
-		if sourceOffset == field.end {
-			return x + t.widths[column]
+		for i, r := range []rune(field.value) {
+			line.add(r, field.sourceOffsets[i], false, false)
+			x += wrapRuneWidth(r)
 		}
-		x += t.widths[column] + csvColumnGap
-	}
-	return x
-}
-
-func (t csvTable) sourceOffset(lineNum, displayColumn int) int {
-	row := t.row(lineNum)
-	if !row.valid {
-		return bytePositionAtCSVWidth(row.raw, displayColumn)
-	}
-
-	x := 0
-	for column, field := range row.fields {
-		columnEnd := x + t.widths[column]
-		if displayColumn <= columnEnd {
-			fieldX := 0
-			for i, r := range []rune(field.value) {
-				width := csvRuneWidth(r)
-				if displayColumn < x+fieldX+width {
-					return field.sourceOffsets[i]
-				}
-				fieldX += width
-			}
-			return field.end
+		for ; x < end; x++ {
+			line.add(' ', field.end, false, true)
 		}
-		x = columnEnd + csvColumnGap
 	}
-	return len(row.raw)
-}
-
-func bytePositionAtCSVWidth(text string, target int) int {
-	width := 0
-	for i, r := range text {
-		if width+csvRuneWidth(r) > target {
-			return i
-		}
-		width += csvRuneWidth(r)
-	}
-	return len(text)
-}
-
-func csvRuneWidth(r rune) int {
-	if r == '\t' {
-		return 4
-	}
-	return 1
+	return line
 }
 
 func (e *Editor) calculateCSVLines() []WrappedLine {
@@ -324,7 +270,7 @@ func (e *Editor) csvCursorVisualPosition() (int, int) {
 	if visualLine < 0 {
 		visualLine = 0
 	}
-	return visualLine, buf.LineNumberWidth + e.csvTable().displayColumn(line, buf.CursorX)
+	return visualLine, buf.LineNumberWidth + e.presentedLine(line).atX(buf.CursorX).column
 }
 
 func (e *Editor) renderCSVPane() {
@@ -447,7 +393,7 @@ func (e *Editor) drawCSVRow(table csvTable, lineNum, lineStart, y int) {
 				}
 			} else {
 				e.screen.SetContent(fieldX, y, r, nil, style)
-				fieldX++
+				fieldX += wrapRuneWidth(r)
 			}
 		}
 		x += cellWidth
@@ -471,7 +417,7 @@ func (e *Editor) csvCellStyle(column, x, y int, header bool) ui.Style {
 
 func (e *Editor) csvSourceStyle(column, sourceX, lineStart int, searchMatches []int, x, y int, header bool) ui.Style {
 	style := e.csvCellStyle(column, x, y, header)
-	selStart, selEnd, hasSelection := e.getSelectionRange()
+	selStart, selEnd, hasSelection := e.displaySelectionRange()
 	absolute := lineStart + sourceX
 	if hasSelection && absolute >= selStart && absolute < selEnd {
 		return theme.ApplyBackgroundStyle(style, e.config.Theme.GetStyle(e.config.Theme.Selection))
@@ -510,7 +456,8 @@ func (e *Editor) buildCSVVirtualCursorCells(table csvTable, contentStartY int) {
 	viewLine := e.CurrentBuffer().ViewIterator.LineNumber()
 	for _, cursor := range e.GetVirtualCursors() {
 		y := contentStartY + cursor.Y - viewLine
-		x := e.CurrentBuffer().LineNumberWidth + table.displayColumn(cursor.Y, cursor.X)
+		buf := e.CurrentBuffer()
+		x := buf.LineNumberWidth + table.presentedLine(cursor.Y).atX(cursor.X).column
 		if e.virtualCursorCells[y] == nil {
 			e.virtualCursorCells[y] = make(map[int]bool)
 		}

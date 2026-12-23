@@ -954,6 +954,7 @@ func (e *Editor) handleEvent(ev events.Event) {
 				} else if e.mode != commands.SearchMode && e.mode != commands.CommandMode {
 					// In search/command mode, pasteBuffer stays unused because we route
 					// runes to the widget directly; here we handle text modes.
+					e.mapCursors(e.rawX)
 					if len(e.virtualCursors) > 0 {
 						// Multi-cursor: distribute paste buffer across cursors
 						_ = e.pasteForAllCursorsWithContent(pasted, func(content string) error { return e.pasteBeforeCursor(content) })
@@ -968,6 +969,7 @@ func (e *Editor) handleEvent(ev events.Event) {
 							}
 						}
 					}
+					e.mapCursors(e.presentedX)
 				}
 				e.pasteBuffer.Reset()
 			}
@@ -1280,8 +1282,7 @@ func (e *Editor) handleEvent(ev events.Event) {
 						// If we're in temporary normal mode and no keys are pending,
 						// return to insert mode
 						if e.temporaryNormal && !e.keyMapper.HasPending() {
-							e.temporaryNormal = false
-							e.switchToInsertMode()
+							e.resumeInsertMode()
 						}
 					}
 				}
@@ -1811,6 +1812,12 @@ func (e *Editor) executeWithRepeatCount(command string) error {
 		e.runInvariants()
 	}()
 
+	source := usesSourceCursors(command)
+	if source {
+		e.mapCursors(e.rawX)
+		defer e.mapCursors(e.presentedX)
+	}
+
 	// Store whether we're in temporary normal mode before executing
 	wasTemporaryNormal := e.temporaryNormal
 
@@ -1883,6 +1890,9 @@ func (e *Editor) executeWithRepeatCount(command string) error {
 		// unless the command itself changes the mode
 		if wasTemporaryNormal && e.mode == commands.NormalMode {
 			LL.Debug("executeWithRepeatCount: Returning to insert mode after temporary normal command")
+			if !source {
+				e.mapCursors(e.rawX)
+			}
 			e.temporaryNormal = false
 			e.switchToInsertMode()
 		}
@@ -1938,6 +1948,7 @@ func (e *Editor) executeCommandForAllCursors(command string, args []string) erro
 	viewLineNum := e.CurrentBuffer().ViewIterator.LineNumber()
 	primaryLineNum := e.CurrentBuffer().CursorIterator.LineNumber()
 	primaryCursorX := e.CurrentBuffer().CursorX
+	primaryColumn := e.desiredColumn
 
 	// First execute for virtual cursors (in reverse order to maintain positions)
 	for i := len(e.virtualCursors) - 1; i >= 0; i-- {
@@ -1946,6 +1957,7 @@ func (e *Editor) executeCommandForAllCursors(command string, args []string) erro
 		// Temporarily set primary cursor to virtual cursor position
 		e.CurrentBuffer().CursorIterator = buffer.NewBufferIteratorAtLine(e.CurrentBuffer(), cursor.Y)
 		e.CurrentBuffer().CursorX = cursor.X
+		e.desiredColumn = -1
 
 		// Execute command
 		if err := e.commandRegistry.Execute(command, args); err != nil {
@@ -1961,6 +1973,7 @@ func (e *Editor) executeCommandForAllCursors(command string, args []string) erro
 	// Restore primary cursor position
 	e.CurrentBuffer().CursorIterator = buffer.NewBufferIteratorAtLine(e.CurrentBuffer(), primaryLineNum)
 	e.CurrentBuffer().CursorX = primaryCursorX
+	e.desiredColumn = primaryColumn
 
 	// Sync updated positions back to per-buffer storage
 	e.syncCurrentVirtualCursors()
@@ -2303,6 +2316,9 @@ func (e *Editor) getVisualCursorX() int {
 	if e.CurrentBuffer().CursorIterator.IsEOF() {
 		return 0
 	}
+	if line := e.presentedLine(e.CurrentBuffer().CursorIterator.LineNumber()); line != nil {
+		return line.atX(e.CurrentBuffer().CursorX).column
+	}
 	line := e.CurrentBuffer().CursorIterator.Line()
 	if e.CurrentBuffer().CursorX >= len(line) {
 		return e.visualWidth(line)
@@ -2338,7 +2354,7 @@ func (e *Editor) updateMatchHighlight() {
 		return
 	}
 	line := e.CurrentBuffer().CursorIterator.Line()
-	x := e.CurrentBuffer().CursorX
+	x := e.RawCursorX()
 	if x < 0 || x >= len(line) {
 		return
 	}
@@ -2514,9 +2530,19 @@ func (e *Editor) getSelectionRange() (int, int, bool) {
 		return startOffset, endOffset, true
 	}
 
-	// Character-wise visual mode
-	currentOffset := e.CurrentBuffer().CursorIterator.Position() + e.CurrentBuffer().CursorX
+	return e.characterSelectionRange(e.CurrentBuffer().CursorX)
+}
 
+// Commands receive source offsets. Rendering still has displayed cursors.
+func (e *Editor) displaySelectionRange() (int, int, bool) {
+	if e.mode == commands.VisualMode && e.CurrentBuffer() != nil && e.CurrentBuffer().VisualAnchorOffset >= 0 {
+		return e.characterSelectionRange(e.RawCursorX())
+	}
+	return e.getSelectionRange()
+}
+
+func (e *Editor) characterSelectionRange(x int) (int, int, bool) {
+	currentOffset := e.CurrentBuffer().CursorIterator.Position() + x
 	// Return in order (start, end)
 	if e.CurrentBuffer().VisualAnchorOffset <= currentOffset {
 		return e.CurrentBuffer().VisualAnchorOffset, currentOffset + 1, true // +1 for inclusive selection

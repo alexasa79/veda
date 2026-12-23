@@ -24,6 +24,7 @@ type markdownPresentedLine struct {
 	source string
 	kind   []markdownByteKind
 	table  *markdownTableDisplay
+	glyphs presentedLine // Built lazily for non-table lines
 }
 
 func (e *Editor) markdownPresentationActive() bool {

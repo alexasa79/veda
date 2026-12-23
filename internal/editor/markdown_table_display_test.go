@@ -194,8 +194,8 @@ func TestMarkdownTableDisplayCopyPasteUsesSource(t *testing.T) {
 	}
 	_, after := te.GetCursorVisualPosition()
 	AssertCursorAt(t, te, 4, 2)
-	if after-before <= 1 {
-		t.Fatal("cursor failed to skip virtual padding")
+	if after-before != 1 {
+		t.Fatal("cursor skipped virtual padding")
 	}
 	for _, reverse := range []bool{false, true} {
 		te.SetCursorPosition(1, 2)
@@ -207,7 +207,7 @@ func TestMarkdownTableDisplayCopyPasteUsesSource(t *testing.T) {
 		if err := te.ExecuteCommand("enter-visual-mode"); err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < 5; i++ {
+		for range len([]rune("Q1   ┃       97")) {
 			if err := te.ExecuteCommand(direction); err != nil {
 				t.Fatal(err)
 			}
@@ -273,7 +273,7 @@ func TestMarkdownTableDisplayVirtualCursorScroll(t *testing.T) {
 	te.CurrentBuffer().FilePath = "table.md"
 	rows := strings.Split(markdownOpeningMoves, "\n")
 	te.SetCursorPosition(strings.Index(rows[2], "29.0%"), 2)
-	te.setVirtualCursorsFor(te.CurrentBuffer(), []VirtualCursor{{X: strings.Index(rows[3], "29.8%"), Y: 3}})
+	te.setVirtualCursorsFor(te.CurrentBuffer(), []VirtualCursor{{X: te.presentedX(3, strings.Index(rows[3], "29.8%")), Y: 3}})
 	te.renderPane()
 	_, x := te.GetCursorVisualPosition()
 	cell := te.mockScreen.GetContent()[3][x]

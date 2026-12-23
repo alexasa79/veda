@@ -417,12 +417,12 @@ func (te *TestEditor) PressKey(key events.Key, modifiers events.ModMask) {
 	}
 }
 
-// GetCursorPosition returns the current cursor position
+// GetCursorPosition returns the source position used by buffer assertions.
 func (te *TestEditor) GetCursorPosition() (x, y int) {
-	return te.CurrentBuffer().CursorX, te.CurrentBuffer().CursorIterator.LineNumber()
+	return te.RawCursorX(), te.CurrentBuffer().CursorIterator.LineNumber()
 }
 
-// SetCursorPosition sets the cursor to a specific position
+// SetCursorPosition accepts a source byte offset, even for formatted files.
 func (te *TestEditor) SetCursorPosition(x, y int) {
 	te.CurrentBuffer().CursorX = x
 
@@ -445,6 +445,7 @@ func (te *TestEditor) SetCursorPosition(x, y int) {
 			te.CurrentBuffer().CursorX--
 		}
 	}
+	te.CurrentBuffer().CursorX = te.presentedX(y, te.CurrentBuffer().CursorX)
 }
 
 // SetDiffCursorPosition sets cursor/view on the active buffer and synchronizes

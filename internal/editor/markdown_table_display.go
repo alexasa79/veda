@@ -5,20 +5,10 @@ import (
 	"unicode/utf8"
 )
 
-// Display padding has a source boundary for hit testing, but is never inserted
-// into the buffer. Real characters retain their original byte positions.
-type markdownDisplayRune struct {
-	r         rune
-	source    int
-	column    int
-	grid      bool
-	synthetic bool
-}
-
 type markdownTableDisplay struct {
 	startLine int
 	endLine   int
-	glyphs    []markdownDisplayRune
+	glyphs    presentedLine
 	columns   []int
 }
 
@@ -70,7 +60,7 @@ func (line *markdownPresentedLine) buildTableDisplay(table markdownTable, rowInd
 	}
 	column := 0
 	add := func(r rune, source int, grid, synthetic bool) {
-		display.glyphs = append(display.glyphs, markdownDisplayRune{r, source, column, grid, synthetic})
+		display.glyphs.add(r, source, grid, synthetic)
 		if !synthetic {
 			display.columns[source] = column
 			if grid && source < len(line.source) {
@@ -173,13 +163,13 @@ func (e *Editor) markdownTableOffset(line *markdownPresentedLine) int {
 		return 0
 	}
 	cursor := e.markdownPresentedLine(cursorLine)
-	column := cursor.displayWidth(0, buf.CursorX)
+	column := cursor.table.glyphs.atX(buf.CursorX).column
 	available := max(1, e.wrapScreenWidth()-buf.LineNumberWidth)
 	return max(0, column-max(0, available-2))
 }
 
-func (line *markdownPresentedLine) renderedRunes(text string, start int) iter.Seq[markdownDisplayRune] {
-	return func(yield func(markdownDisplayRune) bool) {
+func (line *markdownPresentedLine) renderedRunes(text string, start int) iter.Seq[displayRune] {
+	return func(yield func(displayRune) bool) {
 		if line != nil && line.table != nil {
 			end := start + len(text)
 			for _, glyph := range line.table.glyphs {
@@ -200,7 +190,7 @@ func (line *markdownPresentedLine) renderedRunes(text string, start int) iter.Se
 					continue
 				}
 			}
-			if !yield(markdownDisplayRune{r: r, source: start + pos}) {
+			if !yield(displayRune{r: r, source: start + pos}) {
 				return
 			}
 		}

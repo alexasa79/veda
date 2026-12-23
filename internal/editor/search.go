@@ -111,6 +111,8 @@ func (e *Editor) executeSearch() {
 
 	// Move to the initial match from cursor position based on direction
 	if len(e.searchMatches) > 0 {
+		e.mapCursors(e.rawX)
+		defer e.mapCursors(e.presentedX)
 		currentPos := e.getAbsolutePosition()
 		if searchForward {
 			// First match at or after cursor, wrap to beginning if none
@@ -454,8 +456,7 @@ func (e *Editor) clearSearchCmd(args []string) error {
 
 	// If we're in temporary normal mode, return to insert mode
 	if e.temporaryNormal {
-		e.temporaryNormal = false
-		e.switchToInsertMode()
+		e.resumeInsertMode()
 	}
 
 	// Also reset any pending key sequences
@@ -488,8 +489,7 @@ func (e *Editor) clearStateCmd(args []string) error {
 
 		// Handle temporary normal mode (Ctrl+O from insert)
 		if e.temporaryNormal {
-			e.temporaryNormal = false
-			e.switchToInsertMode()
+			e.resumeInsertMode()
 		}
 	}
 

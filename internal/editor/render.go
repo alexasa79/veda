@@ -102,7 +102,7 @@ func (e *Editor) buildVirtualCursorCells(wrappedLines []WrappedLine, contentStar
 			lineCache[vc.Y] = lineText
 		}
 
-		pos := vc.X
+		pos := e.rawX(vc.Y, vc.X)
 		if pos < 0 {
 			pos = 0
 		}
@@ -175,6 +175,9 @@ func (e *Editor) buildVirtualCursorCells(wrappedLines []WrappedLine, contentStar
 		}
 
 		if presentation := e.markdownPresentedLine(vc.Y); presentation != nil {
+			if presentation.table != nil {
+				column = lineNumberWidth + presentation.table.glyphs.atX(vc.X).column
+			}
 			column -= e.markdownTableOffset(presentation)
 		}
 		if column < lineNumberWidth || column >= width {
@@ -353,7 +356,7 @@ func (e *Editor) drawText(x, y int, style ui.Style, text string, textOffset int,
 	}
 
 	// Get selection range once for efficiency
-	selStart, selEnd, hasSelection := e.getSelectionRange()
+	selStart, selEnd, hasSelection := e.displaySelectionRange()
 
 	// Calculate line start position once if we need it for flash highlighting
 	var lineStartPos int
@@ -696,7 +699,7 @@ func (e *Editor) drawLineInternal(iter *buffer.BufferIterator, startX int, scree
 		if ts != nil && ts.term != nil {
 			searchStyle := e.config.Theme.GetStyle(e.config.Theme.SearchHighlight)
 			selectionStyle := e.config.Theme.GetStyle(e.config.Theme.Selection)
-			selStart, selEnd, hasSelection := e.getSelectionRange()
+			selStart, selEnd, hasSelection := e.displaySelectionRange()
 			width, _ := e.screen.Size()
 			// Draw characters with per-cell styles; iterate runes to avoid breaking UTF-8
 			col := 0
@@ -977,7 +980,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 		if ts := e.terminalSessions[e.CurrentBuffer().FilePath]; ts != nil && ts.term != nil {
 			searchStyle := e.config.Theme.GetStyle(e.config.Theme.SearchHighlight)
 			selectionStyle := e.config.Theme.GetStyle(e.config.Theme.Selection)
-			selStart, selEnd, hasSelection := e.getSelectionRange()
+			selStart, selEnd, hasSelection := e.displaySelectionRange()
 			// Draw only the wrapped segment using terminal styles; iterate runes to preserve UTF-8
 			x := startX
 			col := 0
@@ -1670,7 +1673,7 @@ func (e *Editor) prepareCursorWordHighlights(wrappedLines []WrappedLine) {
 		return
 	}
 	cursorLine := buf.CursorIterator.LineNumber()
-	cursorCol := buf.CursorX
+	cursorCol := e.RawCursorX()
 
 	visibleLines := make(map[int]struct{})
 	for _, wl := range wrappedLines {
@@ -1755,7 +1758,7 @@ func (e *Editor) prepareCursorWordHighlights(wrappedLines []WrappedLine) {
 
 	collectTarget(cursorLine, cursorCol)
 	for _, vc := range e.virtualCursors {
-		collectTarget(vc.Y, vc.X)
+		collectTarget(vc.Y, e.rawX(vc.Y, vc.X))
 	}
 
 	if len(targets) == 0 {
@@ -2103,13 +2106,7 @@ func (e *Editor) drawStatusBar() {
 		var rightSideInfo string
 		if hasBuffer {
 			// Use visual column position for display (accounting for tabs)
-			visualCol := 1
-			if !e.CurrentBuffer().CursorIterator.IsEOF() {
-				line := e.CurrentBuffer().CursorIterator.Line()
-				if e.CurrentBuffer().CursorX <= len(line) {
-					visualCol = e.visualWidth(line[:e.CurrentBuffer().CursorX]) + 1
-				}
-			}
+			visualCol := e.getVisualCursorX() + 1
 
 			// Combine indentation info and line:col
 			var indentInfo string
@@ -2148,7 +2145,7 @@ func (e *Editor) drawStatusBar() {
 				indentInfo, lineIndentDisplay,
 				currentLineNum, totalLines,
 				visualCol, lineLength,
-				e.getAbsolutePosition())
+				e.CurrentBuffer().CursorIterator.Position()+e.RawCursorX())
 		} else {
 			// Empty window - no position info
 			rightSideInfo = ""
@@ -2190,13 +2187,7 @@ func (e *Editor) drawStatusBar() {
 				// Line info with mixed styles
 				currentLineNum := e.CurrentBuffer().CursorIterator.LineNumber() + 1
 				totalLines := e.CurrentBuffer().LineCount
-				visualCol := 1
-				if !e.CurrentBuffer().CursorIterator.IsEOF() {
-					line := e.CurrentBuffer().CursorIterator.Line()
-					if e.CurrentBuffer().CursorX <= len(line) {
-						visualCol = e.visualWidth(line[:e.CurrentBuffer().CursorX]) + 1
-					}
-				}
+				visualCol := e.getVisualCursorX() + 1
 				currentLine := ""
 				if !e.CurrentBuffer().CursorIterator.IsEOF() {
 					currentLine = e.CurrentBuffer().CursorIterator.Line()
@@ -2207,7 +2198,7 @@ func (e *Editor) drawStatusBar() {
 				x += e.drawText(x, statusBarY, subduedStyle, fmt.Sprintf("/%d", totalLines), 0, nil, -1, 0, -1)
 				x += e.drawText(x, statusBarY, statusBarStyle, fmt.Sprintf(":%d", visualCol), 0, nil, -1, 0, -1)
 				x += e.drawText(x, statusBarY, subduedStyle, fmt.Sprintf("/%d", lineLength), 0, nil, -1, 0, -1)
-				x += e.drawText(x, statusBarY, statusBarStyle, fmt.Sprintf(" [%d] ", e.getAbsolutePosition()), 0, nil, -1, 0, -1)
+				x += e.drawText(x, statusBarY, statusBarStyle, fmt.Sprintf(" [%d] ", e.CurrentBuffer().CursorIterator.Position()+e.RawCursorX()), 0, nil, -1, 0, -1)
 			}
 			x += e.drawText(x, statusBarY, statusBarStyle, timeInfo, 0, nil, -1, 0, -1)
 		}

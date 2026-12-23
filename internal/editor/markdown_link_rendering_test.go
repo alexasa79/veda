@@ -172,20 +172,11 @@ func TestMarkdownLinkCursorPositioning(t *testing.T) {
 	}
 	te.CurrentBuffer().Highlighter.ParseFull([]byte(content))
 
-	// In normal mode, move cursor to where the link URL would be
-	te.mode = commands.NormalMode
-
-	// Move cursor to position 12 (middle of URL in buffer)
-	// "Click [here]" = 12 chars, so cursor is at the start of URL
-	te.CurrentBuffer().CursorX = 12
-
-	// Render and check cursor position
+	// A source jump into a hidden target lands on the first visible
+	// character after the link.
+	te.SetCursorPosition(12, 0)
 	te.Editor.render()
 	screenX, _ := te.mockScreen.GetCursorPosition()
-
-	// In normal mode, the URL is hidden, so cursor should be adjusted
-	// "Click here" = 10 chars, + line number "1 " = 2 chars = 12
-	// But cursor at position 12 is past "here", so it should be at end of "here"
 	expectedX := te.CurrentBuffer().LineNumberWidth + len("Click here")
 	if screenX != expectedX {
 		t.Errorf("Normal mode cursor X: expected %d, got %d", expectedX, screenX)
@@ -200,9 +191,8 @@ func TestMarkdownLinkCursorPositioning(t *testing.T) {
 	te.Editor.render()
 	screenX, _ = te.mockScreen.GetCursorPosition()
 
-	// In insert mode, full text is shown, so cursor should be at original position
-	// "1 Click [here]" = 14 chars (line number + content up to cursor)
-	expectedX = te.CurrentBuffer().LineNumberWidth + 12
+	// Insert mode uses the corresponding source position.
+	expectedX = te.CurrentBuffer().LineNumberWidth + len("Click [here](https://example.com)")
 	if screenX != expectedX {
 		t.Errorf("Insert mode cursor X: expected %d, got %d", expectedX, screenX)
 	}
@@ -224,7 +214,7 @@ func TestMarkdownLinkEditing(t *testing.T) {
 	te.CurrentBuffer().Highlighter.ParseFull([]byte(content))
 
 	// Move cursor to the link text in normal mode
-	te.CurrentBuffer().CursorX = 8 // Position after 't' in "this"
+	te.CurrentBuffer().CursorX = 7 // Position after 't' in "this"
 
 	// Enter insert mode and add text
 	if err := te.ExecuteCommand("enter-insert-mode"); err != nil {
