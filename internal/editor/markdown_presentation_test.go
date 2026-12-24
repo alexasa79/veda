@@ -4,8 +4,36 @@ import (
 	"strings"
 	"testing"
 	"veda/internal/commands"
+	"veda/internal/syntax"
 	"veda/internal/ui"
 )
+
+func TestMarkdownHorizontalRuleAtStartOfFile(t *testing.T) {
+	const content = "---\n\n# Title\n\n---\n\n- item"
+	te := NewTestEditorWithContent(40, 8, content)
+	buf := te.CurrentBuffer()
+	buf.FilePath = "test.md"
+	buf.Highlighter = syntax.NewHighlighter()
+	if err := buf.Highlighter.SetLanguageFromFile(buf.FilePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := buf.Highlighter.ParseFull([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	te.renderPane()
+	want := te.config.Theme.GetStyle(te.config.Theme.MarkdownHorizontalRule)
+	for _, row := range []int{0, 4} {
+		for i := range 3 {
+			r, style := te.mockScreen.GetCell(buf.LineNumberWidth+i, row)
+			if r != '-' || style.Fg != want.Fg {
+				t.Errorf("row %d dash %d: got %q with foreground %v, want %v", row, i+1, r, style.Fg, want.Fg)
+			}
+		}
+	}
+	if _, style := te.mockScreen.GetCell(buf.LineNumberWidth, 6); style.Fg != te.config.Theme.GetStyle(te.config.Theme.MarkdownListMarker).Fg {
+		t.Error("list marker lost its style")
+	}
+}
 
 func markdownPresentationScreenLine(te *TestEditor, row int) string {
 	// Compare document text independently of ruler decorations.

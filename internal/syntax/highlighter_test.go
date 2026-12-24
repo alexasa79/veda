@@ -187,6 +187,59 @@ func TestMarkdownHighlighting(t *testing.T) {
 	}
 }
 
+func TestMarkdownHorizontalRules(t *testing.T) {
+	h := NewHighlighter()
+	if err := h.SetLanguage("markdown"); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"---", "----", "***", "___", "- - -", "*\t* *", "   _ _ _  "} {
+		tokens := h.GetTokensForString(line)
+		if len(tokens) != 1 || !lineHasToken(line, tokens, strings.TrimSpace(line), TokenTypeMarkdownHorizontalRule) {
+			t.Errorf("expected one horizontal rule for %q, got %v", line, tokens)
+		}
+		const prefix = "Before\n\n"
+		if err := h.ParseFull([]byte(prefix + line + "\nAfter")); err != nil {
+			t.Fatal(err)
+		}
+		tokens = h.GetTokensForLine(len(prefix), len(prefix)+len(line))
+		if len(tokens) != 1 || !lineHasToken(line, tokens, strings.TrimSpace(line), TokenTypeMarkdownHorizontalRule) {
+			t.Errorf("expected a horizontal rule between paragraphs for %q, got %v", line, tokens)
+		}
+	}
+	for _, source := range []string{
+		"--", "- item", "-*-", "--- text", "----|---", "    ---", "Title\n---",
+		"```\n---\n```", "```go\n---\n```", "~~~\n---\n~~~",
+	} {
+		if err := h.ParseFull([]byte(source)); err != nil {
+			t.Fatal(err)
+		}
+		start := strings.IndexByte(source, '\n') + 1
+		line, _, _ := strings.Cut(source[start:], "\n")
+		for _, token := range h.GetTokensForLine(start, start+len(line)) {
+			if token.TokenType == TokenTypeMarkdownHorizontalRule {
+				t.Errorf("unexpected horizontal rule in %q", source)
+			}
+		}
+	}
+}
+
+func TestMarkdownHorizontalRuleAfterEdit(t *testing.T) {
+	h := NewHighlighter()
+	if err := h.SetLanguage("markdown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ParseFull([]byte("Title\n---")); err != nil {
+		t.Fatal(err)
+	}
+	h.GetTokensForLine(6, 9)
+	if err := h.ApplyEdit(6, "", "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if tokens := h.GetTokensForLine(7, 10); !lineHasToken("---", tokens, "---", TokenTypeMarkdownHorizontalRule) {
+		t.Fatalf("expected a rule after inserting a blank line, got %v", tokens)
+	}
+}
+
 func TestMarkdownFencedCodeHighlighting(t *testing.T) {
 	t.Run("supported language", func(t *testing.T) {
 		source := "```c\nprintf(\"Hello world\\n\");\n```"

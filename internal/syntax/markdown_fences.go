@@ -31,6 +31,7 @@ var markdownFenceAliases = map[string]string{
 
 func (h *Highlighter) rebuildMarkdownCodeBlocks() error {
 	h.markdownCodeBlocks = nil
+	h.markdownBlocks = nil
 	if h.currentLang != "markdown" {
 		return nil
 	}

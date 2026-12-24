@@ -101,6 +101,7 @@ type Highlighter struct {
 	currentSource      []byte
 	tokenCache         map[int][]Token // Cache key: startByte
 	markdownCodeBlocks []markdownCodeBlock
+	markdownBlocks     *sitter.Tree
 }
 
 // NewHighlighter creates a new syntax highlighter
@@ -297,6 +298,7 @@ func (h *Highlighter) SetLanguage(language string) error {
 	h.currentSource = nil
 	h.tokenCache = make(map[int][]Token)
 	h.markdownCodeBlocks = nil
+	h.markdownBlocks = nil
 
 	return nil
 }
@@ -1417,10 +1419,6 @@ func (h *Highlighter) mapMarkdownNodeToTokenType(node *sitter.Node, nodeType str
 	case "|":
 		return TokenTypeMarkdownTableBorder
 
-	// Horizontal rule - would need to check for "---", "***", "___"
-	case "thematic_break":
-		return TokenTypeMarkdownHorizontalRule
-
 	// Special characters that might be part of markdown syntax
 	case "[", "]", "(", ")", "`", "~", "emphasis_delimiter", "code_span_delimiter":
 		// These are handled by their parent nodes
@@ -1431,8 +1429,13 @@ func (h *Highlighter) mapMarkdownNodeToTokenType(node *sitter.Node, nodeType str
 	}
 }
 
-// postProcessMarkdownTokens extends header and blockquote tokens to cover the entire line
 func (h *Highlighter) postProcessMarkdownTokens(tokens []Token, lineStart, lineEnd int, source []byte) []Token {
+	if lineStart >= 0 && lineEnd-lineStart >= 3 && lineEnd <= len(source) {
+		rule, ok := markdownHorizontalRule(source[lineStart:lineEnd])
+		if ok && (lineStart == 0 || h.isThematicBreak(lineStart, rule.Start)) {
+			return []Token{rule}
+		}
+	}
 	processed := make([]Token, 0, len(tokens))
 
 	for _, token := range tokens {
