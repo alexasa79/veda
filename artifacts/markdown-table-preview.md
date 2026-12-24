@@ -12,8 +12,8 @@ the original Markdown, then Escape to restore the aligned display.
 | Q3: 0.2621 through 0.4676 | 976 | $4,541.87 | $17.94 | 28.6% |
 | Q4: 0.4677 through 2.7823 | 976 | $5,654.47 | $23.32 | 24.4% |
 
-Narrow the terminal and move right through a table row to see horizontal
-scrolling. Table rows stay on one screen line in normal mode.
+Narrow the terminal to see long cells wrap inside their borders. Each table
+row keeps a single line number in the gutter.
 
 ## Alignment and copying
 

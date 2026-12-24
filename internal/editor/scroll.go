@@ -166,6 +166,8 @@ func (e *Editor) scroll() {
 			}
 		}
 
+		// A wrapped row may itself fill the window. Never scroll past the cursor.
+		maxTop = min(maxTop, cursorLine)
 		moveBatch := e.perfTracker.Start()
 		for steps := 0; steps < 4096; steps++ { // safety bound
 			if visCursorY < visibleHeight-bottomScrollOffset {

@@ -86,10 +86,28 @@ func (e *Editor) buildVirtualCursorCells(wrappedLines []WrappedLine, contentStar
 
 	lineNumberWidth := e.CurrentBuffer().LineNumberWidth
 	width, _ := e.screen.Size()
+	markCell := func(y, x int) {
+		if x < lineNumberWidth || x >= width {
+			return
+		}
+		if e.virtualCursorCells[y] == nil {
+			e.virtualCursorCells[y] = make(map[int]bool)
+		}
+		e.virtualCursorCells[y][x] = true
+	}
 
 	for _, vc := range e.virtualCursors {
 		segmentIdxs, ok := segmentsByLine[vc.Y]
 		if !ok || len(segmentIdxs) == 0 {
+			continue
+		}
+
+		if md := e.markdownPresentedLine(vc.Y); md != nil && md.table != nil {
+			part, col := md.table.position(vc.X)
+			part -= wrappedLines[segmentIdxs[0]].VisualLineNum
+			if part >= 0 && part < len(segmentIdxs) {
+				markCell(contentStartY+segmentIdxs[part], lineNumberWidth+col)
+			}
 			continue
 		}
 
@@ -174,22 +192,7 @@ func (e *Editor) buildVirtualCursorCells(wrappedLines []WrappedLine, contentStar
 			}
 		}
 
-		if presentation := e.markdownPresentedLine(vc.Y); presentation != nil {
-			if presentation.table != nil {
-				column = lineNumberWidth + presentation.table.glyphs.atX(vc.X).column
-			}
-			column -= e.markdownTableOffset(presentation)
-		}
-		if column < lineNumberWidth || column >= width {
-			continue
-		}
-
-		row := e.virtualCursorCells[screenY]
-		if row == nil {
-			row = make(map[int]bool)
-			e.virtualCursorCells[screenY] = row
-		}
-		row[column] = true
+		markCell(screenY, column)
 	}
 }
 
@@ -340,6 +343,10 @@ func (e *Editor) drawGutterDiagnosticsIndicator(wl WrappedLine, lineNum, digitsW
 // segmentStart is the character position in the original line where this text segment starts
 // trailingStart is the character position in the original line where trailing spaces begin (-1 if none)
 func (e *Editor) drawText(x, y int, style ui.Style, text string, textOffset int, searchMatches []int, lineNum int, segmentStart int, trailingStart int) int {
+	return e.drawTextRow(x, y, style, text, textOffset, searchMatches, lineNum, segmentStart, trailingStart, 0)
+}
+
+func (e *Editor) drawTextRow(x, y int, style ui.Style, text string, textOffset int, searchMatches []int, lineNum int, segmentStart int, trailingStart, visualRow int) int {
 	// Track time spent drawing text segments (includes SetContent calls)
 	t0 := e.perfTracker.Start()
 	defer e.perfTracker.ReportSince("render.drawText", t0)
@@ -379,24 +386,20 @@ func (e *Editor) drawText(x, y int, style ui.Style, text string, textOffset int,
 	if lineNum >= 0 && e.CurrentBuffer() != nil && x >= e.CurrentBuffer().LineNumberWidth {
 		presentation = e.markdownPresentedLine(lineNum)
 	}
-	tableOffset := 0
-	if presentation != nil {
-		tableOffset = e.markdownTableOffset(presentation)
-	}
 	functionHeaders := e.functionHeaderRanges(x, lineNum, textOffset, textOffset+len(text), style)
 	var functionHeaderBg ui.Color
 	if len(functionHeaders) > 0 {
 		functionHeaderBg = e.config.Theme.FunctionHeaderBackground()
 	}
 	consumed := 0
-	for glyph := range presentation.renderedRunes(text, segmentStart) {
+	for glyph := range presentation.renderedRunes(text, segmentStart, visualRow) {
 		i := glyph.source - segmentStart
 		r := glyph.r
 		isTableGrid := glyph.grid
 		charPos = textOffset + i
 		if presentation != nil && presentation.table != nil {
 			consumed += wrapRuneWidth(r)
-			screenX = e.CurrentBuffer().LineNumberWidth + glyph.column - tableOffset
+			screenX = e.CurrentBuffer().LineNumberWidth + glyph.column
 			if screenX < e.CurrentBuffer().LineNumberWidth || screenX+wrapRuneWidth(r) > e.wrapScreenWidth() {
 				continue
 			}
@@ -1052,7 +1055,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 		if hasBg {
 			baseStyle = normalStyle.Background(lineBg)
 		}
-		x += e.drawText(startX, screenY, baseStyle, textSegment, segmentOffset, searchMatches, lineIndex, segStart, trailingStart)
+		x += e.drawTextRow(startX, screenY, baseStyle, textSegment, segmentOffset, searchMatches, lineIndex, segStart, trailingStart, wl.VisualLineNum)
 
 		// Fill rest of line if we have background
 		if hasBg {
@@ -1090,7 +1093,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 		x := startX
 		segmentOffset := lineStartOffset + segStart
 		textSegment := originalLine[segStart:segEnd]
-		x += e.drawText(startX, screenY, normalStyle, textSegment, segmentOffset, searchMatches, lineIndex, segStart, trailingStart)
+		x += e.drawTextRow(startX, screenY, normalStyle, textSegment, segmentOffset, searchMatches, lineIndex, segStart, trailingStart, wl.VisualLineNum)
 
 		// Fill rest of line
 		if hasBg {
@@ -1149,7 +1152,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 				if diffBg != nil {
 					textStyle = normalStyle.Background(*diffBg)
 				}
-				x += e.drawText(x, screenY, textStyle, text, lineStartOffset+pos, searchMatches, lineIndex, pos, trailingStart)
+				x += e.drawTextRow(x, screenY, textStyle, text, lineStartOffset+pos, searchMatches, lineIndex, pos, trailingStart, wl.VisualLineNum)
 				pos = endPos
 			}
 		}
@@ -1182,7 +1185,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 					tokenStyle = tokenStyle.Background(lineBg)
 				}
 
-				x += e.drawText(x, screenY, tokenStyle, tokenText, lineStartOffset+tokenStart, searchMatches, lineIndex, tokenStart, trailingStart)
+				x += e.drawTextRow(x, screenY, tokenStyle, tokenText, lineStartOffset+tokenStart, searchMatches, lineIndex, tokenStart, trailingStart, wl.VisualLineNum)
 				pos = tokenEnd
 			}
 		}
@@ -1196,7 +1199,7 @@ func (e *Editor) drawWrappedLine(iter *buffer.BufferIterator, wl WrappedLine, to
 		if diffBg != nil {
 			textStyle = normalStyle.Background(*diffBg)
 		}
-		x += e.drawText(x, screenY, textStyle, text, lineStartOffset+pos, searchMatches, lineIndex, pos, trailingStart)
+		x += e.drawTextRow(x, screenY, textStyle, text, lineStartOffset+pos, searchMatches, lineIndex, pos, trailingStart, wl.VisualLineNum)
 	}
 
 	// Fill rest of line if we have background

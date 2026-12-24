@@ -743,6 +743,9 @@ func (e *Editor) render() {
 		e.recomputeWindowsLayout()
 	}
 
+	// Reflow Markdown before saving the active window's displayed cursor offsets.
+	e.markdownPresentedLines()
+
 	// Persist active window's state from the live buffer before drawing windows,
 	// so any cursor/scroll changes made by event handlers are not lost.
 	if e.activeWindow >= 0 && e.activeWindow < len(e.windows) {

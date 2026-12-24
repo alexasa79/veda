@@ -9,6 +9,7 @@ import (
 
 type markdownRenderCache struct {
 	generation uint64
+	width      int
 	lines      []markdownPresentedLine
 }
 
@@ -35,23 +36,40 @@ func (e *Editor) markdownPresentationActive() bool {
 	return strings.HasPrefix(buf.FilePath, prLinkPrefix) || (!buf.IsInternal && e.isMarkdownFile())
 }
 
-func (e *Editor) markdownPresentedLine(lineNum int) *markdownPresentedLine {
+func (e *Editor) markdownPresentedLines() []markdownPresentedLine {
 	if !e.markdownPresentationActive() {
 		return nil
 	}
 	buf := e.CurrentBuffer()
 	cache, ok := e.markdownRenderCaches[buf]
-	if !ok || cache.generation != buf.Generation {
-		cache = buildMarkdownRenderCache(buf)
+	width := e.wrapScreenWidth() - buf.LineNumberWidth
+	if !ok || cache.generation != buf.Generation || cache.width != width {
+		old := cache
+		cache = buildMarkdownRenderCache(buf, width)
 		e.markdownRenderCaches[buf] = cache
+		if ok && old.generation == buf.Generation {
+			// Reflow changes displayed offsets. Keep cursors on their source text.
+			e.mapCursors(func(row, x int) int {
+				if row >= 0 && row < len(old.lines) && old.lines[row].table != nil {
+					raw := old.lines[row].table.glyphs.atX(x).source
+					return cache.lines[row].table.sourceX[raw]
+				}
+				return x
+			})
+		}
 	}
-	if lineNum < 0 || lineNum >= len(cache.lines) {
-		return nil
-	}
-	return &cache.lines[lineNum]
+	return cache.lines
 }
 
-func buildMarkdownRenderCache(buf *buffer.Buffer) markdownRenderCache {
+func (e *Editor) markdownPresentedLine(lineNum int) *markdownPresentedLine {
+	lines := e.markdownPresentedLines()
+	if lineNum < 0 || lineNum >= len(lines) {
+		return nil
+	}
+	return &lines[lineNum]
+}
+
+func buildMarkdownRenderCache(buf *buffer.Buffer, width int) markdownRenderCache {
 	lines := make([]markdownPresentedLine, buf.LineCount)
 	sourceLines := make([]string, buf.LineCount)
 	for lineNum := range sourceLines {
@@ -64,9 +82,9 @@ func buildMarkdownRenderCache(buf *buffer.Buffer) markdownRenderCache {
 		lines[lineNum].hideLinkMarkup()
 	}
 
-	alignMarkdownTables(sourceLines, lines)
+	alignMarkdownTables(sourceLines, lines, width)
 
-	return markdownRenderCache{generation: buf.Generation, lines: lines}
+	return markdownRenderCache{generation: buf.Generation, width: width, lines: lines}
 }
 
 func (line *markdownPresentedLine) hideLinkMarkup() {
@@ -102,10 +120,7 @@ func (line *markdownPresentedLine) displayWidth(start, end int) int {
 	start = max(0, start)
 	end = min(end, len(line.source))
 	if line.table != nil {
-		if start == 0 {
-			return line.table.columns[end]
-		}
-		return line.table.columns[end] - line.table.columns[start]
+		return line.table.width
 	}
 	width := 0
 	for pos := start; pos < end; {
@@ -121,14 +136,6 @@ func (line *markdownPresentedLine) displayWidth(start, end int) int {
 func (line *markdownPresentedLine) sourceOffsetAtDisplayColumn(start, end, target int) int {
 	start = max(0, start)
 	end = min(end, len(line.source))
-	if line.table != nil {
-		for _, glyph := range line.table.glyphs {
-			if target < glyph.column+wrapRuneWidth(glyph.r) {
-				return glyph.source
-			}
-		}
-		return end
-	}
 	width := 0
 	for pos := start; pos < end; {
 		r, size := utf8.DecodeRuneInString(line.source[pos:])
@@ -172,7 +179,12 @@ func (line *markdownPresentedLine) displayAndBoundaries() (string, map[int]int) 
 
 func (line *markdownPresentedLine) wrap(wc *WrapCalculator, logicalLineNum int) []WrappedLine {
 	if line.table != nil {
-		return []WrappedLine{{LogicalLineNum: logicalLineNum, StartChar: 0, EndChar: len(line.source), IsFirstLine: true, Text: line.source}}
+		// Each screen row can contain disjoint pieces of the same source line.
+		wrapped := make([]WrappedLine, len(line.table.rows))
+		for i := range wrapped {
+			wrapped[i] = WrappedLine{LogicalLineNum: logicalLineNum, VisualLineNum: i, EndChar: len(line.source), IsFirstLine: i == 0, Text: line.source}
+		}
+		return wrapped
 	}
 	display, boundaries := line.displayAndBoundaries()
 	if display == "" {

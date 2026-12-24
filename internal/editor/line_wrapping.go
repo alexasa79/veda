@@ -257,6 +257,18 @@ func (e *Editor) CalculateWrappedLines() []WrappedLine {
 		} else {
 			if presentation := e.markdownPresentedLine(logicalLineNum); presentation != nil {
 				wrapped = presentation.wrap(wc, logicalLineNum)
+				// The view iterator can only advance by whole source lines.
+				// When a tall row reaches the top, bring its lower parts into view.
+				if table := presentation.table; table != nil && logicalLineNum == startViewLine && len(wrapped) > 1 {
+					buf := e.CurrentBuffer()
+					part := len(wrapped)
+					if buf.CursorIterator.LineNumber() == logicalLineNum {
+						part, _ = table.position(buf.CursorX)
+					}
+					margin := min(max(1, e.config.ScrollOffset), (visibleHeight-1)/2)
+					skip := min(len(wrapped)-1, max(0, part+margin+1-visibleHeight))
+					wrapped = wrapped[skip:]
+				}
 			} else {
 				wrapped = wc.WrapLine(line, logicalLineNum)
 			}
@@ -356,15 +368,15 @@ func (e *Editor) GetCursorVisualPosition() (visualLine, visualCol int) {
 		if wl.LogicalLineNum == cursorLogicalLine && !isWrapPadding(wl) {
 			if presentation != nil && presentation.table != nil {
 				buf := e.CurrentBuffer()
-				column := presentation.table.glyphs.atX(buf.CursorX).column
-				return i, buf.LineNumberWidth + column - e.markdownTableOffset(presentation)
+				row, column := presentation.table.position(buf.CursorX)
+				return i + row - wl.VisualLineNum, buf.LineNumberWidth + column
 			}
 			// Check if cursor is in this wrapped segment
 			if cursorX >= wl.StartChar && cursorX < wl.EndChar {
 				visualLine = i
 				// Calculate visual column accounting for tabs
 				if presentation != nil {
-					visualCol = presentation.displayWidth(wl.StartChar, cursorX) + e.CurrentBuffer().LineNumberWidth - e.markdownTableOffset(presentation)
+					visualCol = presentation.displayWidth(wl.StartChar, cursorX) + e.CurrentBuffer().LineNumberWidth
 				} else {
 					lineSegment := wl.Text[:cursorX-wl.StartChar]
 					visualCol = e.visualWidth(lineSegment) + e.CurrentBuffer().LineNumberWidth
@@ -379,7 +391,7 @@ func (e *Editor) GetCursorVisualPosition() (visualLine, visualCol int) {
 					// Cursor at end of line
 					// Calculate visual column accounting for tabs
 					if presentation != nil {
-						visualCol = presentation.displayWidth(wl.StartChar, wl.EndChar) + e.CurrentBuffer().LineNumberWidth - e.markdownTableOffset(presentation)
+						visualCol = presentation.displayWidth(wl.StartChar, wl.EndChar) + e.CurrentBuffer().LineNumberWidth
 					} else {
 						visualCol = e.visualWidth(wl.Text) + e.CurrentBuffer().LineNumberWidth
 					}
@@ -432,7 +444,7 @@ func (e *Editor) GetCursorVisualPosition() (visualLine, visualCol int) {
 			visualLine = i
 			// Calculate visual column accounting for tabs
 			if presentation != nil {
-				visualCol = presentation.displayWidth(wl.StartChar, wl.EndChar) + e.CurrentBuffer().LineNumberWidth - e.markdownTableOffset(presentation)
+				visualCol = presentation.displayWidth(wl.StartChar, wl.EndChar) + e.CurrentBuffer().LineNumberWidth
 			} else {
 				visualCol = e.visualWidth(wl.Text) + e.CurrentBuffer().LineNumberWidth
 			}
@@ -483,7 +495,10 @@ func (e *Editor) MapVisualToLogical(visualLine, visualCol int) (logicalLine, cha
 		textCol = 0
 	}
 	if presentation := e.markdownPresentedLine(logicalLine); presentation != nil {
-		return logicalLine, presentation.sourceOffsetAtDisplayColumn(wl.StartChar, wl.EndChar, textCol+e.markdownTableOffset(presentation))
+		if presentation.table != nil {
+			return logicalLine, presentation.table.rows[wl.VisualLineNum].atColumn(textCol).source
+		}
+		return logicalLine, presentation.sourceOffsetAtDisplayColumn(wl.StartChar, wl.EndChar, textCol)
 	}
 
 	// Get the text segment for this wrapped line

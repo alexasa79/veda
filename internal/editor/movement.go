@@ -19,8 +19,6 @@ func (e *Editor) finishLineMove() {
 	e.updateCursorState()
 }
 
-// Resolve the displayed column before moving, while the old row still
-// determines the table's horizontal scroll offset.
 func (e *Editor) moveToPresentedLine(wl WrappedLine) bool {
 	line := e.presentedLine(wl.LogicalLineNum)
 	if line == nil {
@@ -29,8 +27,9 @@ func (e *Editor) moveToPresentedLine(wl WrappedLine) bool {
 	buf := e.CurrentBuffer()
 	col := e.desiredColumn - buf.LineNumberWidth
 	if md := e.markdownPresentedLine(wl.LogicalLineNum); md != nil {
-		col += e.markdownTableOffset(md)
-		if md.table == nil {
+		if md.table != nil {
+			line = md.table.rows[wl.VisualLineNum]
+		} else {
 			col = md.displayWidth(0, wl.StartChar) + min(col, md.displayWidth(wl.StartChar, wl.EndChar))
 		}
 	}

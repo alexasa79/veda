@@ -146,14 +146,16 @@ func markdownTableWrapWidths(table markdownTable, rows []markdownTableRow, targe
 			}
 		}
 	}
-	total := markdownTableTextWidth(rows[0].indent) + 1 + 3*len(widths)
+	shrinkMarkdownColumns(widths, minimums, target-markdownTableTextWidth(rows[0].indent)-1-3*len(widths))
+	return widths
+}
+
+// Shrink the widest columns first, keeping short columns intact.
+func shrinkMarkdownColumns(widths, minimums []int, target int) {
+	total := 0
 	for _, width := range widths {
 		total += width
 	}
-	if total <= target {
-		return widths
-	}
-	// Match the visible table width; normal mode hides continuation markers.
 	for total > target {
 		column := -1
 		for c, width := range widths {
@@ -167,7 +169,6 @@ func markdownTableWrapWidths(table markdownTable, rows []markdownTableRow, targe
 		widths[column]--
 		total--
 	}
-	return widths
 }
 
 func wrapMarkdownTable(table markdownTable, width, cursorRow, cursorX int) ([]string, int, int) {

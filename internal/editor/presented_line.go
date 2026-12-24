@@ -33,7 +33,7 @@ func (e *Editor) presentedLine(row int) presentedLine {
 		}
 		if md.glyphs == nil {
 			md.glyphs = make(presentedLine, 0, len(md.source))
-			for glyph := range md.renderedRunes(md.source, 0) {
+			for glyph := range md.renderedRunes(md.source, 0, 0) {
 				md.glyphs.add(glyph.r, glyph.source, false, false)
 			}
 		}
@@ -81,6 +81,9 @@ func (e *Editor) RawCursorX() int {
 // A source jump prefers actual text over padding at the same offset. Hidden
 // markup maps to the next visible character or the last one at end of line.
 func (e *Editor) presentedX(row, raw int) int {
+	if md := e.markdownPresentedLine(row); md != nil && md.table != nil {
+		return md.table.sourceX[max(0, min(raw, len(md.source)))]
+	}
 	line := e.presentedLine(row)
 	if line == nil {
 		return raw

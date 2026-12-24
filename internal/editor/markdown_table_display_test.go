@@ -111,39 +111,79 @@ func TestMarkdownTableAutomaticallyAlignsCompactRows(t *testing.T) {
 	}
 }
 
-func TestMarkdownTableWideRowsScrollTogether(t *testing.T) {
-	te := NewTestEditorWithContent(40, 20, markdownOpeningMoves)
+func TestMarkdownTableWrapsCellsWithinBorders(t *testing.T) {
+	const content = "|ID|Notes|\n|---|---|\n|1|alpha beta gamma|\n|2|short|\nafter"
+	te := NewTestEditorWithContent(24, 20, content)
+	te.CurrentBuffer().FilePath = "table.md"
+	te.SetCursorPosition(14, 2)
+	te.renderPane()
+	want := []string{
+		"┃ ID  ┃ Notes      ┃",
+		"┣━━━━━╋━━━━━━━━━━━━┫",
+		"┃ 1   ┃ alpha beta ┃",
+		"┃     ┃ gamma      ┃",
+		"┃ 2   ┃ short      ┃",
+		"after",
+	}
+	for y, expected := range want {
+		if got := markdownPresentationScreenLine(te, y); got != expected {
+			t.Fatalf("row %d = %q, want %q", y, got, expected)
+		}
+	}
+	gutter := te.CurrentBuffer().LineNumberWidth
+	for x := range gutter {
+		if te.mockScreen.GetContent()[3][x].Rune != ' ' {
+			t.Fatal("continuation has a line number")
+		}
+	}
+	y, x := te.GetCursorVisualPosition()
+	if y != 3 || x != gutter+8 {
+		t.Fatalf("cursor on gamma at (%d,%d)", x, y)
+	}
+	if row, pos := te.MapVisualToLogical(y, x); row != 2 || pos != 14 {
+		t.Fatalf("gamma maps to (%d,%d)", pos, row)
+	}
+	te.TypeKeys("up")
+	AssertCursorAt(t, te, 3, 2)
+	te.TypeKeys("down")
+	AssertCursorAt(t, te, 14, 2)
+	simulateResize(t, te, 80, 20)
+	AssertCursorAt(t, te, 14, 2)
+	if got := markdownPresentationScreenLine(te, 2); got != "┃ 1   ┃ alpha beta gamma ┃" {
+		t.Fatalf("widened row = %q", got)
+	}
+	simulateResize(t, te, 24, 20)
+	AssertCursorAt(t, te, 14, 2)
+	if te.GetBufferContent() != content || len(te.CurrentBuffer().History.SnapshotUndo(1)) != 0 {
+		t.Fatal("screen wrapping changed the source or undo history")
+	}
+}
+
+func TestMarkdownTableWideRowsWrapTogether(t *testing.T) {
+	te := NewTestEditorWithContent(40, 60, markdownOpeningMoves)
 	te.CurrentBuffer().FilePath = "table.md"
 	rows := strings.Split(markdownOpeningMoves, "\n")
 	te.SetCursorPosition(strings.Index(rows[2], "29.0%"), 2)
-	if len(te.CalculateWrappedLines()) != len(rows) {
-		t.Fatal("wide table was screen-wrapped")
+	wrapped := te.CalculateWrappedLines()
+	if len(wrapped) <= len(rows) {
+		t.Fatal("wide table did not wrap")
 	}
 	te.renderPane()
-	y, x := te.GetCursorVisualPosition()
-	if x < te.CurrentBuffer().LineNumberWidth || x >= 40 || y != 2 {
-		t.Fatalf("cursor offscreen: (%d,%d)", x, y)
+	for y, wl := range wrapped {
+		got := []rune(markdownPresentationScreenLine(te, y))
+		if len(got) != 40-te.CurrentBuffer().LineNumberWidth {
+			t.Fatalf("row %d does not fit: %q", y, string(got))
+		}
+		if wl.LogicalLineNum != 1 && (got[0] != '┃' || got[len(got)-1] != '┃' || strings.Count(string(got), "┃") != 6) {
+			t.Fatalf("missing borders on row %d: %q", y, string(got))
+		}
 	}
+	y, x := te.GetCursorVisualPosition()
 	if got := te.mockScreen.GetContent()[y][x].Rune; got != '2' {
 		t.Fatalf("cursor on %q", got)
 	}
-	row, source := te.MapVisualToLogical(y, x)
-	if row != 2 || source != strings.Index(rows[2], "29.0%") {
-		t.Fatal("scroll mapping lost source position")
-	}
-	for row := range rows {
-		if te.markdownTableOffset(te.markdownPresentedLine(row)) != te.markdownTableOffset(te.markdownPresentedLine(2)) {
-			t.Fatal("table rows scrolled separately")
-		}
-	}
-	if err := te.ExecuteCommand("down"); err != nil {
-		t.Fatal(err)
-	}
-	AssertCursorAt(t, te, strings.Index(rows[3], "29.8%"), 3)
-	te.SetCursorPosition(0, 2)
-	te.renderPane()
-	if got := te.mockScreen.GetContent()[2][te.CurrentBuffer().LineNumberWidth].Rune; got != '┃' {
-		t.Fatal("table did not scroll back")
+	if row, source := te.MapVisualToLogical(y, x); row != 2 || source != strings.Index(rows[2], "29.0%") {
+		t.Fatal("wrap mapping lost source position")
 	}
 	te.mode = commands.InsertMode
 	if len(te.CalculateWrappedLines()) <= len(rows) {
@@ -268,16 +308,57 @@ func TestMarkdownTableDisplayUpdatesAfterEditAndUndo(t *testing.T) {
 	}
 }
 
-func TestMarkdownTableDisplayVirtualCursorScroll(t *testing.T) {
-	te := NewTestEditorWithContent(40, 20, markdownOpeningMoves)
+func TestMarkdownTableDisplayWrappedVirtualCursor(t *testing.T) {
+	const row = "|abcdefghijkl|[界界界界界界](target.md)|"
+	te := NewTestEditorWithContent(23, 20, "|A|B|\n|---|---:|\n"+row)
 	te.CurrentBuffer().FilePath = "table.md"
-	rows := strings.Split(markdownOpeningMoves, "\n")
-	te.SetCursorPosition(strings.Index(rows[2], "29.0%"), 2)
-	te.setVirtualCursorsFor(te.CurrentBuffer(), []VirtualCursor{{X: te.presentedX(3, strings.Index(rows[3], "29.8%")), Y: 3}})
+	te.SetCursorPosition(7, 2)
+	pos := strings.Index(row, "界") + len("界界界")
+	te.setVirtualCursorsFor(te.CurrentBuffer(), []VirtualCursor{{X: te.presentedX(2, pos), Y: 2}})
 	te.renderPane()
-	_, x := te.GetCursorVisualPosition()
-	cell := te.mockScreen.GetContent()[3][x]
-	if cell.Rune != '2' || cell.Style.Bg != te.config.Theme.GetStyle(te.config.Theme.VirtualCursor).Bg {
-		t.Fatalf("virtual cursor missed scrolled cell: %+v", cell)
+	y, x := te.GetCursorVisualPosition()
+	if y != 3 || te.mockScreen.GetContent()[y][x].Rune != 'g' {
+		t.Fatalf("cursor missed wrapped word at (%d,%d)", x, y)
 	}
+	cell := te.mockScreen.GetContent()[y][x+9]
+	if cell.Rune != '界' || cell.Style.Bg != te.config.Theme.GetStyle(te.config.Theme.VirtualCursor).Bg {
+		t.Fatalf("virtual cursor missed wrapped cell: %+v", cell)
+	}
+	if row, source := te.MapVisualToLogical(y, x+9); row != 2 || source != pos {
+		t.Fatalf("wrapped link maps to (%d,%d)", source, row)
+	}
+}
+
+func TestMarkdownTableNarrowPaneKeepsAlignment(t *testing.T) {
+	te := NewTestEditorWithContent(12, 16, "|A|B|\n|---|---:|\n|word|abcde|")
+	te.CurrentBuffer().FilePath = "table.md"
+	te.render()
+	for y, want := range []string{"┃A ┃  B┃", "┣━━╋━━━┫", "┃wo┃abc┃", "┃rd┃ de┃"} {
+		if got := markdownPresentationScreenLine(te, y); got != want {
+			t.Fatalf("row %d = %q, want %q", y, got, want)
+		}
+	}
+}
+
+func TestMarkdownTableTallerThanPane(t *testing.T) {
+	const row = "|x|abcdefghijklmnopqrstuvwxyz0123456789|"
+	te := NewTestEditorWithContent(20, 6, "|A|B|\n|---|---|\n"+row+"\nafter")
+	te.CurrentBuffer().FilePath = "table.md"
+	te.config.ScrollOffset = 1
+	te.SetCursorPosition(3, 2)
+	for offset := 0; offset < 36; offset += 6 {
+		te.scroll()
+		te.renderPane()
+		y, x := te.GetCursorVisualPosition()
+		if got := te.mockScreen.GetContent()[y][x].Rune; got != rune(row[3+offset]) {
+			t.Fatalf("at offset %d, cursor on %q at (%d,%d)", offset, got, x, y)
+		}
+		te.TypeKeys("down")
+	}
+	if _, row := te.GetCursorPosition(); row != 3 {
+		t.Fatal("could not move past a tall row")
+	}
+	te.scroll()
+	te.TypeKeys("up")
+	AssertCursorAt(t, te, 33, 2)
 }
