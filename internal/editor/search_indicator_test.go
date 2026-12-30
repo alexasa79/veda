@@ -1,9 +1,32 @@
 package editor
 
 import (
+	"strings"
 	"testing"
 	"veda/internal/commands"
+	"veda/internal/ui"
 )
+
+func TestMonokaiSearchColors(t *testing.T) {
+	te := NewTestEditorWithContent(100, 24, "DrawHighlight()")
+	t.Cleanup(te.Close)
+	te.TypeKeys("/DrawHighlight\n")
+	te.render()
+
+	_, match := te.mockScreen.GetCell(te.CurrentBuffer().LineNumberWidth, 0)
+	if match.Bg != ui.NewRGBColor(0x75, 0x43, 0x1b) {
+		t.Errorf("expected muted orange match background, got %v", match.Bg)
+	}
+	y := te.getStatusBarY()
+	x := strings.Index(te.mockScreen.GetLine(y), "DrawHighlight")
+	if x < 0 {
+		t.Fatal("missing search indicator")
+	}
+	_, indicator := te.mockScreen.GetCell(x, y)
+	if indicator.Fg != ui.NewRGBColor(0xfd, 0x97, 0x1f) {
+		t.Errorf("expected bright orange status text, got %v", indicator.Fg)
+	}
+}
 
 func TestSearchIndicator(t *testing.T) {
 	tests := []struct {

@@ -34,6 +34,7 @@ type Theme struct {
 	Context           StyleDef // Style for context lines and signature help
 	SignatureActive   StyleDef // Style for active parameter in signature help
 	SearchHighlight   StyleDef // Style for search matches
+	SearchIndicatorFg string   // Status bar text color, defaults to the search background
 	FlashHighlight    StyleDef // Style for flashing yanked/changed text
 	MatchHighlight    StyleDef // Style for matching bracket/quote highlight
 	Whitespace        StyleDef // Style for whitespace indicators (tabs, trailing spaces)
@@ -246,9 +247,10 @@ func NewMonokaiTheme() *Theme {
 		},
 
 		SearchHighlight: StyleDef{
-			Foreground: "#000000",
-			Background: "#fd971f",
+			Foreground: "#f8f8f2",
+			Background: "#75431b",
 		},
+		SearchIndicatorFg: "#fd971f",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#f8f8f2",
