@@ -153,6 +153,8 @@ func (e *Editor) setupDefaultBindings() {
 	e.registerKeyBinding(commands.NormalMode, "g e", "diagnostics")
 	e.registerKeyBinding(commands.NormalMode, "s c", "diff-current-buffer")
 	e.registerKeyBinding(commands.NormalMode, "s p", "toggle-change-preview")
+	e.registerKeyBinding(commands.NormalMode, "s t", "toggle-navigation-trail")
+	e.registerKeyBinding(commands.NormalMode, "s T", "reset-navigation-trail")
 	e.registerKeyBinding(commands.NormalMode, "s C", "show-project-changes")
 	e.registerKeyBinding(commands.NormalMode, "s P", "review-prs")
 

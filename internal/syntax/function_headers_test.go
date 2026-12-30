@@ -6,6 +6,28 @@ import (
 	"testing"
 )
 
+func TestEnclosingFunction(t *testing.T) {
+	for _, tc := range []struct{ file, code, want string }{
+		{"a.go", "func (s *Store) load() { fetch() }", "load"},
+		{"a.c", "int *load(void) { return fetch(); }", "load"},
+		{"a.cc", "void Store::load() { auto f = []() { fetch(); }; }", "Store::load"},
+		{"a.py", "def load(): return fetch()", "load"},
+		{"a.ts", "const load = () => fetch();", "load"},
+		{"a.js", "const data = fetch();", ""},
+	} {
+		h := NewHighlighter()
+		if err := h.SetLanguageFromFile(tc.file); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.ParseFull([]byte(tc.code)); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.EnclosingFunction(0, strings.Index(tc.code, "fetch")); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.file, got, tc.want)
+		}
+	}
+}
+
 func TestFunctionHeaderRanges(t *testing.T) {
 	tests := []struct {
 		name, filename, source string

@@ -102,6 +102,10 @@ func (e *Editor) navigateToBufferTarget(preferredBufferPath, fallbackFilePath st
 
 // pushNavigationHistory saves the current position to navigation history
 func (e *Editor) pushNavigationHistory() {
+	e.pushNavigationEntry("")
+}
+
+func (e *Editor) pushNavigationEntry(caller string) {
 	// Guard against cases where no buffer is active yet
 	if e.CurrentBuffer() == nil {
 		return
@@ -146,6 +150,10 @@ func (e *Editor) pushNavigationHistory() {
 	if len(e.navHistory) > e.maxNavHistory {
 		e.navHistory = e.navHistory[len(e.navHistory)-e.maxNavHistory:]
 	}
+	if e.trail != nil {
+		names := append(e.trail.Callers, caller)
+		e.trail.Callers = names[max(0, len(names)-len(e.navHistory)):]
+	}
 }
 
 // goBack navigates to the previous position in history
@@ -158,6 +166,9 @@ func (e *Editor) goBack(args []string) error {
 		lastIndex := len(e.navHistory) - 1
 		entry := e.navHistory[lastIndex]
 		e.navHistory = e.navHistory[:lastIndex]
+		if e.trail != nil && len(e.trail.Callers) > 0 {
+			e.trail.Callers = e.trail.Callers[:len(e.trail.Callers)-1]
+		}
 
 		usedPreferredBuffer, found := e.navigateToBufferTarget(entry.filePath, entry.fallbackFilePath)
 		if !found {

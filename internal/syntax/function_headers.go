@@ -13,6 +13,34 @@ type ByteRange struct {
 	End   int
 }
 
+// EnclosingFunction returns the nearest named function at a zero-based byte position.
+func (h *Highlighter) EnclosingFunction(line, column int) string {
+	if h.currentTree == nil {
+		return ""
+	}
+	p := sitter.Point{Row: uint32(line), Column: uint32(column)}
+	node := h.currentTree.RootNode().NamedDescendantForPointRange(p, p)
+	for ; node != nil; node = node.Parent() {
+		if _, ok := h.functionHeader(node); !ok {
+			continue
+		}
+		name := node.ChildByFieldName("name")
+		// C and C++ wrap the name in function and pointer declarators.
+		if node.Type() == "function_definition" {
+			for d := node.ChildByFieldName("declarator"); d != nil; d = d.ChildByFieldName("declarator") {
+				name = d
+			}
+		}
+		if parent := node.Parent(); name == nil && parent != nil && parent.Type() == "variable_declarator" {
+			name = parent.ChildByFieldName("name")
+		}
+		if name != nil && !name.IsMissing() {
+			return name.Content(h.currentSource)
+		}
+	}
+	return ""
+}
+
 // FunctionHeaderRanges returns the parts of function headers overlapping the
 // source range. Opening braces and single-line brace bodies are included.
 func (h *Highlighter) FunctionHeaderRanges(start, end int) []ByteRange {

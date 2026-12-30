@@ -146,7 +146,7 @@ func (v *SingleBufferView) Render(e *Editor, win *Window, sub Screen) {
 	win.CursorLine = cl
 	win.CursorX = cx
 	if win == e.windows[e.activeWindow] {
-		e.drawChangePreview(win, sub)
+		e.drawNavigationAndChangePreviews(win, sub)
 	}
 }
 

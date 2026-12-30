@@ -159,13 +159,21 @@ func deletedTextAtLine(buf *buffer.Buffer, line int) []string {
 	return lines
 }
 
-func (e *Editor) drawChangePreview(win *Window, screen Screen) {
+func (e *Editor) drawNavigationAndChangePreviews(win *Window, screen Screen) {
 	buf := win.Buffer
-	if e.changePreview == nil || buf == nil || buf.IsInternal || !buf.HasFile() || e.renderingState.IsOverlayActive() {
+	if buf == nil || buf.IsInternal || !buf.HasFile() || e.renderingState.IsOverlayActive() {
 		return
 	}
 	width, height := screen.Size()
 	if width < 24 || height < 8 {
+		return
+	}
+	// Window content starts at zero, with pinned context painted over it.
+	top := len(buf.ContextCache) + 2
+	if e.trail != nil && e.trail.Visible {
+		top += e.drawNavigationTrail(screen, top)
+	}
+	if e.changePreview == nil {
 		return
 	}
 	block := &changePreviewBlock{lines: deletedTextAtLine(buf, win.CursorLine), first: win.CursorLine, last: win.CursorLine, deleted: true}
@@ -185,9 +193,6 @@ func (e *Editor) drawChangePreview(win *Window, screen Screen) {
 	buf.CursorIterator = buffer.NewBufferIteratorAtLine(buf, win.CursorLine)
 	buf.CursorX = win.CursorX
 	contentStart := e.getContentStartY()
-	// Window content starts at zero, but pinned context is painted over its
-	// first rows. Reserve those rows independently of the cursor offset.
-	top := max(e.getContentStartY(), len(buf.ContextCache)) + 2
 	visibleLines := e.CalculateWrappedLines()
 	buf.ViewIterator, buf.CursorIterator, buf.CursorX = savedView, savedCursor, savedX
 	e.screen = realScreen
@@ -214,38 +219,12 @@ func (e *Editor) drawChangePreview(win *Window, screen Screen) {
 	panelHeight := min(len(rows)+2, maxHeight)
 	x := width - panelWidth - 3
 	style := e.config.Theme.GetStyle(e.config.Theme.Normal)
-	border := style
-	border.Attrs |= ui.AttrBold
-	for row := 0; row < panelHeight; row++ {
-		for col := 0; col < panelWidth; col++ {
-			ch := ' '
-			if row == 0 || row == panelHeight-1 {
-				ch = '─'
-			} else if col == 0 || col == panelWidth-1 {
-				ch = '│'
-			}
-			cellStyle := style
-			if ch != ' ' {
-				cellStyle = border
-			}
-			screen.SetContent(x+col, y+row, ch, nil, cellStyle)
-		}
-	}
-	screen.SetContent(x, y, '╭', nil, border)
-	screen.SetContent(x+panelWidth-1, y, '╮', nil, border)
-	screen.SetContent(x, y+panelHeight-1, '╰', nil, border)
-	screen.SetContent(x+panelWidth-1, y+panelHeight-1, '╯', nil, border)
 	title := " " + block.title()
 	if len(rows) > panelHeight-2 {
 		title += " (more)"
 	}
 	title += " "
-	for i, ch := range []rune(title) {
-		if i >= panelWidth-2 {
-			break
-		}
-		screen.SetContent(x+1+i, y, ch, nil, border)
-	}
+	drawPreviewFrame(screen, x, y, panelWidth, panelHeight, title, style)
 	start := max(0, min(focusRow-(panelHeight-2)/2, len(rows)-(panelHeight-2)))
 	var tokens []syntax.Token
 	if buf.Highlighter != nil {
@@ -271,5 +250,35 @@ func (e *Editor) drawChangePreview(win *Window, screen Screen) {
 			screen.SetContent(x+1+col, y+1+row, ch, nil, cellStyle)
 			col += w
 		}
+	}
+}
+
+func drawPreviewFrame(screen Screen, x, y, panelWidth, panelHeight int, title string, style ui.Style) {
+	border := style
+	border.Attrs |= ui.AttrBold
+	for row := 0; row < panelHeight; row++ {
+		for col := 0; col < panelWidth; col++ {
+			ch := ' '
+			if row == 0 || row == panelHeight-1 {
+				ch = '─'
+			} else if col == 0 || col == panelWidth-1 {
+				ch = '│'
+			}
+			cellStyle := style
+			if ch != ' ' {
+				cellStyle = border
+			}
+			screen.SetContent(x+col, y+row, ch, nil, cellStyle)
+		}
+	}
+	screen.SetContent(x, y, '╭', nil, border)
+	screen.SetContent(x+panelWidth-1, y, '╮', nil, border)
+	screen.SetContent(x, y+panelHeight-1, '╰', nil, border)
+	screen.SetContent(x+panelWidth-1, y+panelHeight-1, '╯', nil, border)
+	for i, ch := range []rune(title) {
+		if i >= panelWidth-2 {
+			break
+		}
+		screen.SetContent(x+1+i, y, ch, nil, border)
 	}
 }

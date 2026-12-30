@@ -47,6 +47,7 @@ type editorSession struct {
 	SearchPattern                              string
 	SearchDirection                            bool
 	Navigation                                 []NavigationEntry
+	Trail                                      *navigationTrail
 	References                                 map[string]*ReferencesBuffer
 	CurrentReferences, LastActiveSpecialBuffer string
 	LSPStatus                                  map[string]string
@@ -69,7 +70,7 @@ func (e *Editor) SessionState() ([]byte, error) {
 		BufferOrder: e.bufferOrder, ActiveWindow: e.activeWindow, LastWindow: e.lastWindow,
 		WorkingDirectory: e.workingDirectory, DirCache: e.dirCache, VirtualCursors: make(map[int][]VirtualCursor),
 		Registers: e.registers, SearchPattern: e.searchPattern, SearchDirection: e.searchDirection,
-		Navigation: e.navHistory, References: e.referencesBuffers, LastActiveSpecialBuffer: e.lastActiveSpecialBuffer,
+		Navigation: e.navHistory, Trail: e.trail, References: e.referencesBuffers, LastActiveSpecialBuffer: e.lastActiveSpecialBuffer,
 		LSPStatus: e.lspExtensionStatus, Terminals: make(map[string]sessionTerminal),
 		ShowContext: e.showContext, Fullscreen: e.windowFullscreen, ZenMode: e.zenMode, MinWindowWidth: e.minActiveWindowWidth,
 		LastChange: e.lastChange, LastCommand: e.lastCommand, LastSimpleCommand: e.lastSimpleCommand, LastCommandCount: e.lastCommandCount}
@@ -234,6 +235,7 @@ func (e *Editor) RestoreSession(data []byte) error {
 	e.virtualCursors = e.virtualCursorsByBuffer[e.CurrentBuffer()]
 	e.registers, e.searchPattern, e.searchDirection = s.Registers, s.SearchPattern, s.SearchDirection
 	e.navHistory, e.referencesBuffers, e.lastActiveSpecialBuffer = s.Navigation, s.References, s.LastActiveSpecialBuffer
+	e.trail = s.Trail
 	e.currentReferencesBuffer = e.referencesBuffers[s.CurrentReferences]
 	e.lspExtensionStatus = s.LSPStatus
 	e.terminalSessions = make(map[string]*TerminalSessionState)

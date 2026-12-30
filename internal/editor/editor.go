@@ -81,6 +81,7 @@ type Editor struct {
 	// Navigation history
 	navHistory    []NavigationEntry // Stack of previous positions
 	maxNavHistory int               // Maximum number of entries to keep
+	trail         *navigationTrail  // nil until the first st
 
 	// Context display (showContext remains global preference; cache is per-buffer)
 	showContext bool // Whether to show context
@@ -3465,8 +3466,7 @@ func (e *Editor) goToDefinition(args []string) error {
 
 	LL.Debug("goToDefinition: location URI=%s, filePath=%s, current buffer=%s", location.URI, targetPath, e.CurrentBuffer().FilePath)
 
-	// Push current position to navigation history before jumping
-	e.pushNavigationHistory()
+	e.pushDefinitionHistory()
 
 	// If it's a different file, open it
 	utils.Assert(e.CurrentBuffer() != nil, "no current buffer in go-to-definition")

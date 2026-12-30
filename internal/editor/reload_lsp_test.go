@@ -62,10 +62,14 @@ func TestReloadFileUpdatesLSPDefinition(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	te.SetCursorPosition(25, 2)
+	te.TypeKeys("st")
 	if err := te.ExecuteCommand("go-to-definition"); err != nil {
 		t.Fatal(err)
 	}
 	AssertCursorAt(t, te, 4, 0)
+	if rows := te.trailRows(10); len(rows) != 1 || rows[0] != (trailRow{"main()", "main.c:3"}) {
+		t.Fatalf("wrong callsite for same-file gd: %+v", rows)
+	}
 	t.Log("Before external edit: go-to-definition finds existing()")
 
 	// Simulate another process editing the file while it is open in Veda.

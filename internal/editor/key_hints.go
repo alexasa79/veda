@@ -83,10 +83,12 @@ func (e *Editor) getCommandDescriptions() map[string]string {
 		"list-document-symbols": "document symbols",
 
 		// Navigation
-		"go-back":           "go back",
-		"next-item":         "next item",
-		"previous-item":     "previous item",
-		"jump-to-reference": "jump to reference",
+		"go-back":                 "go back",
+		"toggle-navigation-trail": "toggle navigation trail",
+		"reset-navigation-trail":  "reset navigation trail",
+		"next-item":               "next item",
+		"previous-item":           "previous item",
+		"jump-to-reference":       "jump to reference",
 
 		// Git staging
 		"toggle-stage-hunk": "toggle staging hunk",
