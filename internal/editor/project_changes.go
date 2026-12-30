@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"veda/internal/buffer"
-	"veda/internal/commands"
 	"veda/internal/events"
 	"veda/internal/proxy"
 )
@@ -269,11 +268,7 @@ func (e *Editor) projectDiff(file projectFile, openContent *string) (*buffer.Dif
 	return e.computeDiffViaProxy(head, current), nil
 }
 
-func (d *projectChangesDialog) HandleEvent(event interface{}) (bool, string) {
-	ev, ok := event.(*events.KeyEvent)
-	if !ok || d.editor.mode == commands.CommandMode {
-		return d.previewDialog.HandleEvent(event)
-	}
+func (d *projectChangesDialog) handleKey(ev *events.KeyEvent) (bool, string) {
 	d.afterLoad = ""
 	if ev.Key == events.KeyCtrlR {
 		d.pending = 0
@@ -312,7 +307,7 @@ func (d *projectChangesDialog) HandleEvent(event interface{}) (bool, string) {
 			return false, ""
 		}
 	}
-	return d.previewDialog.HandleEvent(event)
+	return d.previewDialog.handleKey(ev)
 }
 
 func (d *projectChangesDialog) openSelection(action string) (bool, string) {

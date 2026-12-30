@@ -3,8 +3,6 @@ package editor
 import (
 	"strings"
 	"testing"
-	"time"
-	"veda/internal/clipboard"
 	"veda/internal/commands"
 )
 
@@ -214,19 +212,10 @@ func TestMarkdownTableDisplayMapsUnicodeAndHighlights(t *testing.T) {
 	}
 }
 
-type markdownTestClipboard struct{ text string }
-
-func (c *markdownTestClipboard) CopyToClipboard(text string) error              { c.text = text; return nil }
-func (c *markdownTestClipboard) QueryClipboard(_ time.Duration) (string, error) { return c.text, nil }
-
 func TestMarkdownTableDisplayCopyPasteUsesSource(t *testing.T) {
 	const content = "|Name|Positions|\n|---|---:|\n|Q1|977|"
 	te := newMarkdownTableTestEditor(content)
-	clip := &markdownTestClipboard{}
-	clipboard.ResetNativeClipboardState()
-	clipboard.SetTerminalClipboard(clip)
-	t.Cleanup(func() { clipboard.SetTerminalClipboard(nil); clipboard.ResetNativeClipboardState() })
-	t.Setenv("PATH", "")
+	clip := useTestClipboard(t)
 	te.SetCursorPosition(3, 2)
 	_, before := te.GetCursorVisualPosition()
 	if err := te.ExecuteCommand("right"); err != nil {

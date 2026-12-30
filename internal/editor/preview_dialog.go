@@ -16,6 +16,7 @@ type previewOverlay interface {
 	Overlay
 	selectItem(int)
 	heading() (string, string)
+	handleKey(*events.KeyEvent) (bool, string)
 	jump(string)
 	resumePreview()
 }
@@ -87,7 +88,7 @@ func (d *previewDialog) relativePath() string {
 }
 
 // Isolate cursor, scrolling, syntax and context from every real editor window.
-// The preview only needs the pane renderer and read-only movement commands.
+// Share the event queue so the yank highlight can expire.
 func (d *previewDialog) newPreview(content string) *buffer.Buffer {
 	e := d.editor
 	b := buffer.NewBuffer(content, d.path, d.path, e.config.DefaultIndentType, e.config.DefaultIndentWidth)
@@ -98,6 +99,7 @@ func (d *previewDialog) newPreview(content string) *buffer.Buffer {
 	cfg := *e.config
 	d.preview = &Editor{
 		config: &cfg, perfTracker: e.perfTracker, whitespaceStyle: e.whitespaceStyle,
+		asyncEvents: e.asyncEvents, keyHintsPopup: widgets.NewKeyHintsPopup(cfg.Theme),
 		mode: commands.NormalMode, showContext: true, windows: []*Window{newWindow(b)},
 	}
 	return b
@@ -169,32 +171,73 @@ func (d *previewDialog) HandleEvent(event interface{}) (bool, string) {
 		if d.editor.mode == commands.CommandMode {
 			return d.commandKey(ev)
 		}
-		back := d.pending == 'g' && ev.Key == events.KeyRune && ev.Rune == ','
-		d.pending = 0
-		if ev.Key == events.KeyRune && ev.Rune == 'g' {
-			d.pending = 'g'
-		}
-		if ev.Key == events.KeyRune && ev.Rune == ':' {
-			d.editor.enterCommandMode()
+		if d.codeFocus && d.pending == 0 && d.preview != nil && d.yankKey(ev) {
 			return false, ""
 		}
-		if back || ev.Key == events.KeyEscape || (ev.Key == events.KeyRune && ev.Rune == 'q') {
-			if !d.codeFocus {
-				return true, ""
-			}
-			d.codeFocus = false
-			return false, ""
+		return d.owner.handleKey(ev)
+	}
+	return false, ""
+}
+
+// Use the editor's operator parser, keeping all pending keys on the preview.
+// A motion such as yf<char> must consume its target before dialog shortcuts.
+func (d *previewDialog) yankKey(ev *events.KeyEvent) bool {
+	p := d.preview
+	if ev.Key == events.KeyRune && ev.Rune >= '0' && ev.Rune <= '9' && len(p.pendingKeys) < 2 {
+		p.countPrefix += string(ev.Rune)
+		return true
+	}
+	if !p.hasPendingOperation() {
+		if ev.Key == events.KeyRune && ev.Rune == 'y' {
+			p.applyInfixCount()
+			_ = p.startYankOperation(nil)
+			return true
 		}
-		switch ev.Key {
-		case events.KeyEnter:
-			return true, "jump"
-		case events.KeyTab, events.KeyBacktab:
-			if len(d.labels) > 0 {
-				d.codeFocus = !d.codeFocus
-			}
-		default:
-			d.move(ev.Key)
+		p.countPrefix = ""
+		return false
+	}
+	var key string
+	switch ev.Key {
+	case events.KeyRune:
+		key = string(ev.Rune)
+	case events.KeyLeft, events.KeyRight, events.KeyUp, events.KeyDown:
+		key = strings.ToLower(ev.Key.String())
+	default:
+		p.clearPendingOperation()
+		return ev.Key == events.KeyEscape
+	}
+	if err := p.handlePendingOperation(key); err != nil {
+		d.editor.ShowError("%v", err)
+	}
+	return true
+}
+
+func (d *previewDialog) handleKey(ev *events.KeyEvent) (bool, string) {
+	back := d.pending == 'g' && ev.Key == events.KeyRune && ev.Rune == ','
+	d.pending = 0
+	if ev.Key == events.KeyRune && ev.Rune == 'g' {
+		d.pending = 'g'
+	}
+	if ev.Key == events.KeyRune && ev.Rune == ':' {
+		d.editor.enterCommandMode()
+		return false, ""
+	}
+	if back || ev.Key == events.KeyEscape || (ev.Key == events.KeyRune && ev.Rune == 'q') {
+		if !d.codeFocus {
+			return true, ""
 		}
+		d.codeFocus = false
+		return false, ""
+	}
+	switch ev.Key {
+	case events.KeyEnter:
+		return true, "jump"
+	case events.KeyTab, events.KeyBacktab:
+		if len(d.labels) > 0 {
+			d.codeFocus = !d.codeFocus
+		}
+	default:
+		d.move(ev.Key)
 	}
 	return false, ""
 }
@@ -324,7 +367,7 @@ func (d *previewDialog) Draw(screen widgets.Screen) {
 	}
 	help := d.help
 	if d.codeFocus {
-		help = d.codeHelp
+		help = d.codeHelp + "  yw word   yy line "
 	}
 	write(left+1, top+height, right, help, border)
 	if len(d.labels) == 0 {

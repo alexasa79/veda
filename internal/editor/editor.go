@@ -3674,35 +3674,19 @@ func (e *Editor) setFlashHighlight(startLine, startChar, endLine, endChar int) {
 	e.flashStartChar = startChar
 	e.flashEndLine = endLine
 	e.flashEndChar = endChar
-	e.flashEndTime = time.Now().UnixMilli() + 500 // Flash for 500ms
+	const duration = 500 * time.Millisecond
+	e.flashEndTime = time.Now().Add(duration).UnixMilli()
 
-	// Schedule an async render when the flash should expire to force a redraw
-	// This replaces the old periodic ticker and ensures the highlight disappears.
-	deadline := e.flashEndTime // capture the intended end timestamp
-	delay := time.Until(time.UnixMilli(deadline))
-	if delay < 0 {
-		delay = 0
-	}
-	go func(ch chan events.Event, d time.Duration, endAt int64) {
-		time.Sleep(d)
-		// Use an 'apply' event to clear the highlight exactly at expiry
-		// even if no further user events arrive. Guard with the captured
-		// deadline to avoid clearing a newer flash.
-		ch <- events.NewCustomEvent("apply", func(ed *Editor) {
-			if ed.flashEndTime == endAt {
-				ed.flashStartLine = -1
-				ed.flashStartChar = -1
-				ed.flashEndLine = -1
-				ed.flashEndChar = -1
-				ed.flashEndTime = 0
-			}
-		})
-	}(e.asyncEvents, delay, deadline)
+	// Previews share the main event queue. Expire the flash on the editor
+	// that started it, even when no further input arrives.
+	time.AfterFunc(duration, func() {
+		e.Post(func(_ *Editor) { e.clearFlashHighlight() })
+	})
 }
 
 // clearFlashHighlight clears the flash highlight if it has expired
 func (e *Editor) clearFlashHighlight() {
-	if e.flashEndTime > 0 && time.Now().UnixMilli() > e.flashEndTime {
+	if e.flashEndTime > 0 && time.Now().UnixMilli() >= e.flashEndTime {
 		e.flashStartLine = -1
 		e.flashStartChar = -1
 		e.flashEndLine = -1
