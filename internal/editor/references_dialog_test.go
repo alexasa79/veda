@@ -7,6 +7,7 @@ import (
 	"time"
 	"veda/internal/events"
 	"veda/internal/proxy"
+	"veda/internal/ui"
 )
 
 func referenceAt(path string, line, col int) proxy.Location {
@@ -188,6 +189,47 @@ func TestReferencesDialogPreview(t *testing.T) {
 	AssertCursorAt(t, te, 1, 23)
 }
 
+func TestReferencesDialogGutter(t *testing.T) {
+	te := NewTestEditor(100, 20)
+	t.Cleanup(te.Close)
+	theme := *te.config.Theme
+	theme.DiagnosticWarning.Background = "#654321" // Distinguish it from normal text.
+	te.config.Theme = &theme
+	const path = "/project/example.txt"
+	changes := &proxy.FileChanges{
+		Added: []int{1}, Modified: []int{2}, StagedModified: []int{2},
+		DeletedHunks: []proxy.DeletedHunk{{Line: 3, Lines: []string{"removed"}}},
+	}
+	diagnostics := []proxy.Diagnostic{
+		{Line: 1, Severity: "warning", StartChar: 1, EndChar: 3},
+		{Line: 2, Severity: "error", StartChar: 0, EndChar: 3},
+		{Line: 3, Severity: "hint"},
+	}
+	te.finishOpenFile(path, "added\nchanged\nkept", changes, "", diagnostics)
+	d := te.showReferences(&ReferencesBuffer{References: []proxy.Location{referenceAt(path, 1, 0)}})
+	te.render()
+	pane := d.preview.screen.(*windowScreen)
+	x := pane.x + d.preview.CurrentBuffer().LineNumberWidth - 3
+	for i, want := range []string{"+● ", "≋●✓", "−  "} {
+		line := []rune(te.mockScreen.GetLine(pane.y + i))
+		if got := string(line[x : x+3]); got != want {
+			t.Errorf("preview gutter on line %d = %q, want %q", i+1, got, want)
+		}
+	}
+	warning := theme.GetStyle(theme.DiagnosticWarning)
+	for i, want := range []ui.Style{warning, theme.GetStyle(theme.DiagnosticError)} {
+		if _, style := te.mockScreen.GetCell(x+1, pane.y+i); style.Fg != want.Fg {
+			t.Errorf("wrong diagnostic color on line %d", i+1)
+		}
+	}
+	if _, style := te.mockScreen.GetCell(x+4, pane.y); style.Bg != warning.Bg {
+		t.Error("missing warning background")
+	}
+	if _, style := te.mockScreen.GetCell(x+3, pane.y+1); style.Bg != theme.GetStyle(theme.SearchHighlight).Bg {
+		t.Error("error obscured the selected reference")
+	}
+}
+
 func TestReferencesDialogDimsBackground(t *testing.T) {
 	te, d := openTestReferences(t)
 	te.TypeKeys("q")
@@ -339,6 +381,9 @@ func TestReferencesDialogUnopenedFile(t *testing.T) {
 	}
 	if !strings.HasPrefix(d.preview.CurrentBuffer().Rope.String(), "package editor") || te.buffers[path] != nil {
 		t.Fatal("preview should load via proxy without opening a buffer")
+	}
+	if d.preview.CurrentBuffer().GitChanges == nil {
+		t.Fatal("preview lost Git changes returned by the proxy")
 	}
 	te.render()
 	te.PressKey(events.KeyTab, 0)

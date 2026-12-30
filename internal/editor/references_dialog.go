@@ -8,6 +8,7 @@ import (
 	"veda/internal/buffer"
 	"veda/internal/commands"
 	"veda/internal/events"
+	"veda/internal/proxy"
 	"veda/internal/ui"
 	"veda/internal/widgets"
 )
@@ -122,7 +123,7 @@ func (d *referencesDialog) selectReference(index int) {
 	d.path, d.preview = path, nil
 	e := d.editor
 	if buf := e.openReferenceBuffer(path); buf != nil {
-		d.setPreview(buf.Rope.String())
+		d.setPreview(buf.Rope.String(), buf.GitChanges, buf.Diagnostics)
 		return
 	}
 
@@ -139,17 +140,19 @@ func (d *referencesDialog) selectReference(index int) {
 				d.message = fmt.Sprintf("Cannot preview %s: %v", path, err)
 				return
 			}
-			d.setPreview(file.Content)
+			d.setPreview(file.Content, &file.Changes, file.Diagnostics)
 		})
 	}()
 }
 
 // Isolate cursor, scrolling, syntax and context from every real editor window.
 // The preview only needs the pane renderer and read-only movement commands.
-func (d *referencesDialog) setPreview(content string) {
+func (d *referencesDialog) setPreview(content string, changes *proxy.FileChanges, diagnostics []proxy.Diagnostic) {
 	e := d.editor
 	b := buffer.NewBuffer(content, d.path, d.path, e.config.DefaultIndentType, e.config.DefaultIndentWidth)
 	b.IsReadOnly = true
+	b.GitChanges = changes
+	b.Diagnostics = diagnostics
 	data := []byte(content)
 	_ = b.Highlighter.SetLanguageFromFileAndContent(d.path, data)
 	_ = b.Highlighter.ParseFull(data)
