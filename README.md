@@ -151,9 +151,19 @@ changed diff backgrounds take precedence.
 - `g j J` / `g j j` revert (drop) a hunk or line.
 - `g b b` shows blame for the current line; `g b s` opens the commit that
   last touched it.
-- `s C` opens a *Project Changes* buffer summarizing what changed across the
-  repo; `s c` opens a side-by-side diff of the current buffer against git
-  HEAD.
+- `s C` opens Project Changes. Select a file with the arrow keys to preview
+  its unified diff against HEAD. `Project Changes` tracks groups of changed
+  lines across the project in list order. `File Changes` tracks the same
+  groups within the selected file. Both counters advance with `gn`
+  and wrap within the current file. A check mark indicates staged changes.
+  Press `Ctrl+R` to refresh the list.
+- `Tab` switches between the list and preview. Use `gn` and `gp` to move
+  between changes and `f<char>` to find a character on the current line.
+  Removed lines show their original numbers and added lines show their
+  working file numbers.
+- From either pane, `Enter` opens the side-by-side diff and `s c` opens the
+  editable file at the selected line. Use `g,` to return to the list.
+  Outside the dialog, `s c` toggles between the file and its diff.
 
 ## Remote editing
 
@@ -165,8 +175,8 @@ it, so the embedded terminal and git commands run on the remote machine too.
 
 ## Odds and ends
 
-- **Markdown**: internal buffers (help, diagnostics, references, project
-  changes) render as markdown. Links show as plain text; press Enter on one
+- Internal buffers such as Help and Diagnostics render as Markdown.
+  Links show as plain text. Press Enter on one
   to open the target, including `file.go#L42`-style line references.
 - **Calculator**: `- -` evaluates the expression on the line and appends the
   result; `- =` replaces it. Understands hex/octal/binary numbers and unit

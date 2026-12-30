@@ -3,51 +3,48 @@ package editor
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"veda/internal/buffer"
 )
 
-// References are a dialog, so their navigation context needs no open buffer.
+// Preview dialogs keep their navigation context independently of open buffers.
 func (e *Editor) getNavigationContext() string {
 	name := e.lastActiveSpecialBuffer
 	if strings.HasPrefix(name, "*References:") && e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
 		return "references"
 	}
-	if e.buffers[name] != nil {
-		switch name {
-		case "*Diagnostics*":
-			return "diagnostics"
-		case "*Project Changes*":
-			return "changes"
-		}
+	if name == projectChangesName && e.projectChanges != nil && len(e.projectChanges.Files) > 0 {
+		return "changes"
+	}
+	if name == "*Diagnostics*" && e.buffers[name] != nil {
+		return "diagnostics"
 	}
 	return ""
 }
 
 func (e *Editor) nextContextualItem(args []string) error {
-	if !e.isDiffViewActive() {
+	if !e.isDiffBuffer(e.CurrentBuffer()) {
 		switch e.getNavigationContext() {
 		case "references":
 			return e.nextReference(args)
 		case "diagnostics":
 			return e.nextDiagnosticInBuffer()
 		case "changes":
-			return e.nextProjectChange()
+			return e.moveProjectChange(1)
 		}
 	}
 	return e.nextGitChange()
 }
 
 func (e *Editor) previousContextualItem(args []string) error {
-	if !e.isDiffViewActive() {
+	if !e.isDiffBuffer(e.CurrentBuffer()) {
 		switch e.getNavigationContext() {
 		case "references":
 			return e.previousReference(args)
 		case "diagnostics":
 			return e.previousDiagnosticInBuffer()
 		case "changes":
-			return e.previousProjectChange()
+			return e.moveProjectChange(-1)
 		}
 	}
 	return e.previousGitChange()
@@ -61,41 +58,8 @@ func (e *Editor) getGitChangeHunks() []int {
 	}
 	// Diff buffers contain filler rows, so navigate using aligned DiffHints
 	// rather than GitChanges, whose line numbers refer to the original file.
-	if diffLines := buf.DiffHints; len(diffLines) > 0 {
-		hunks := make([]int, 0)
-		inRun := false
-		runStart := 0
-		for i, dl := range diffLines {
-			isChange := dl.LineType != buffer.DiffLineContext
-			if isChange && !inRun {
-				inRun = true
-				runStart = i
-			} else if !isChange && inRun {
-				// Close the run [runStart, i)
-				// Prefer the first non-filler line within the run for this buffer
-				target := runStart
-				for j := runStart; j < i; j++ {
-					if !diffLines[j].IsFillerLine {
-						target = j
-						break
-					}
-				}
-				hunks = append(hunks, target+1) // 1-based
-				inRun = false
-			}
-		}
-		// Handle trailing run to EOF
-		if inRun {
-			target := runStart
-			for j := runStart; j < len(diffLines); j++ {
-				if !diffLines[j].IsFillerLine {
-					target = j
-					break
-				}
-			}
-			hunks = append(hunks, target+1)
-		}
-		return hunks
+	if len(buf.DiffHints) > 0 {
+		return buf.DiffHunkStarts()
 	}
 	if buf.GitChanges == nil {
 		return nil
@@ -188,67 +152,6 @@ func (e *Editor) previousGitChange() error {
 	return nil
 }
 
-// parseProjectChangeLink extracts (path, line) from a markdown link in the form "...](PATH#LNUM)".
-// Returns ok=false if the line doesn't contain a link with a line anchor.
-func parseProjectChangeLink(line string) (string, int, bool) {
-	// Find parens containing the URL
-	start := strings.IndexByte(line, '(')
-	end := strings.IndexByte(line, ')')
-	if start < 0 || end < 0 || end <= start+1 {
-		return "", 0, false
-	}
-	target := line[start+1 : end]
-	// Expect optional #LNNN anchor
-	if i := strings.Index(target, "#L"); i >= 0 {
-		path := strings.TrimSuffix(target[:i], markdownDiffSuffix)
-		numStr := target[i+2:]
-		if n, err := strconv.Atoi(numStr); err == nil && n > 0 {
-			return path, n, true
-		}
-		return "", 0, false
-	}
-	return "", 0, false
-}
-
-// getProjectChangesProgress returns (currentIndex, total) of project hunks based
-// on the selection position inside the *Project Changes* buffer. currentIndex is
-// 1-based and counts the number of hunk links up to and including the selected line.
-func (e *Editor) getProjectChangesProgress() (int, int, bool) {
-	buf, exists := e.buffers["*Project Changes*"]
-	if !exists || buf == nil {
-		return 0, 0, false
-	}
-	sel := buf.CursorIterator.LineNumber()
-	// First, count total hunk links
-	total := 0
-	for i := 0; i < buf.LineCount; i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		if _, _, ok := parseProjectChangeLink(iter.Line()); ok {
-			total++
-		}
-	}
-	if total == 0 {
-		return 0, 0, false
-	}
-	// Only show progress if the selection is on a hunk link
-	selIter := buffer.NewBufferIteratorAtLine(buf, sel)
-	if _, _, ok := parseProjectChangeLink(selIter.Line()); !ok {
-		return 0, total, false
-	}
-	// Compute 1-based index of the selected link
-	idx := 0
-	for i := 0; i <= sel; i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		if _, _, ok := parseProjectChangeLink(iter.Line()); ok {
-			idx++
-		}
-	}
-	if idx < 1 {
-		return 0, total, false
-	}
-	return idx, total, true
-}
-
 // getDiagnosticsProgress returns (currentIndex, total) of diagnostic entries
 // within the *Diagnostics* buffer based on the current selection. It treats
 // any line with a markdown file link that includes a #L anchor as an entry.
@@ -289,148 +192,6 @@ func (e *Editor) getDiagnosticsProgress() (int, int, bool) {
 		return 0, total, false
 	}
 	return idx, total, true
-}
-
-// nextProjectChange navigates to the next change across the project by opening the
-// referenced file and jumping to the hunk line. Uses the selection position in
-// the *Project Changes* buffer to keep progress.
-func (e *Editor) nextProjectChange() error {
-	buf, exists := e.buffers["*Project Changes*"]
-	if !exists {
-		return fmt.Errorf("project changes buffer not open")
-	}
-	// Start after current selection
-	start := buf.CursorIterator.LineNumber() + 1
-	// Search forward for a link with a line anchor (hunk entry)
-	for i := start; i < buf.LineCount; i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if path, ln, ok := parseProjectChangeLink(line); ok {
-			// Check if file exists; skip deleted files
-			if attrs, err := e.proxyManager.GetFileAttributes(path); err == nil {
-				if !attrs.Exists {
-					// Skip this deleted entry and continue scanning
-					continue
-				}
-			}
-
-			// Update selection for next call
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			// Open file and jump to the first actual changed line at/after hunk start
-			e.openFile(path)
-			target := ln
-			if e.CurrentBuffer() != nil && e.CurrentBuffer().GitChanges != nil {
-				// Find the minimal added/modified line >= ln
-				minLine := 0
-				for _, v := range e.CurrentBuffer().GitChanges.Added {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				for _, v := range e.CurrentBuffer().GitChanges.Modified {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				if minLine > 0 {
-					target = minLine
-				}
-			}
-			e.goToLine(target - 1)
-			return nil
-		}
-	}
-	// Wrap around to top
-	for i := 0; i <= buf.CursorIterator.LineNumber(); i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if path, ln, ok := parseProjectChangeLink(line); ok {
-			if attrs, err := e.proxyManager.GetFileAttributes(path); err == nil {
-				if !attrs.Exists {
-					continue
-				}
-			}
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			e.openFile(path)
-			target := ln
-			if e.CurrentBuffer() != nil && e.CurrentBuffer().GitChanges != nil {
-				minLine := 0
-				for _, v := range e.CurrentBuffer().GitChanges.Added {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				for _, v := range e.CurrentBuffer().GitChanges.Modified {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				if minLine > 0 {
-					target = minLine
-				}
-			}
-			e.goToLine(target - 1)
-			return nil
-		}
-	}
-	return fmt.Errorf("no project changes to navigate")
-}
-
-// previousProjectChange navigates to the previous project change (wraps around).
-func (e *Editor) previousProjectChange() error {
-	buf, exists := e.buffers["*Project Changes*"]
-	if !exists {
-		return fmt.Errorf("project changes buffer not open")
-	}
-	start := buf.CursorIterator.LineNumber() - 1
-	for i := start; i >= 0; i-- {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if path, ln, ok := parseProjectChangeLink(line); ok {
-			if attrs, err := e.proxyManager.GetFileAttributes(path); err == nil {
-				if !attrs.Exists {
-					continue
-				}
-			}
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			e.openFile(path)
-			target := ln
-			if e.CurrentBuffer() != nil && e.CurrentBuffer().GitChanges != nil {
-				minLine := 0
-				for _, v := range e.CurrentBuffer().GitChanges.Added {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				for _, v := range e.CurrentBuffer().GitChanges.Modified {
-					if v >= ln && (minLine == 0 || v < minLine) {
-						minLine = v
-					}
-				}
-				if minLine > 0 {
-					target = minLine
-				}
-			}
-			e.goToLine(target - 1)
-			return nil
-		}
-	}
-	// Wrap to bottom
-	for i := buf.LineCount - 1; i >= buf.CursorIterator.LineNumber(); i-- {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if path, ln, ok := parseProjectChangeLink(line); ok {
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			e.openFile(path)
-			e.goToLine(ln - 1)
-			return nil
-		}
-	}
-	return fmt.Errorf("no project changes to navigate")
 }
 
 // nextDiagnosticInBuffer navigates to next diagnostic entry in *Diagnostics* buffer
@@ -509,82 +270,4 @@ func (e *Editor) previousDiagnosticInBuffer() error {
 	}
 
 	return fmt.Errorf("no diagnostics to navigate")
-}
-
-// nextChangeInProjectBuffer navigates to next change entry in *Project Changes* buffer
-func (e *Editor) nextChangeInProjectBuffer() error {
-	buf, exists := e.buffers["*Project Changes*"]
-	if !exists {
-		return fmt.Errorf("project changes buffer not open")
-	}
-
-	// Switch to project changes buffer if not current
-	if e.CurrentBuffer() != buf {
-		e.switchToBuffer(buf)
-	}
-
-	// Move to next line that contains a file entry
-	currentLine := buf.CursorIterator.LineNumber()
-	for i := currentLine + 1; i < buf.LineCount; i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		// Check if line contains a markdown link (file entry)
-		if strings.Contains(line, "](") && strings.Contains(line, ")") {
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			return nil
-		}
-	}
-
-	// Wrap around to first change
-	for i := 0; i <= currentLine; i++ {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if strings.Contains(line, "](") && strings.Contains(line, ")") {
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			return nil
-		}
-	}
-
-	return fmt.Errorf("no changes to navigate")
-}
-
-// previousChangeInProjectBuffer navigates to previous change entry in *Project Changes* buffer
-func (e *Editor) previousChangeInProjectBuffer() error {
-	buf, exists := e.buffers["*Project Changes*"]
-	if !exists {
-		return fmt.Errorf("project changes buffer not open")
-	}
-
-	// Switch to project changes buffer if not current
-	if e.CurrentBuffer() != buf {
-		e.switchToBuffer(buf)
-	}
-
-	// Move to previous line that contains a file entry
-	currentLine := buf.CursorIterator.LineNumber()
-	for i := currentLine - 1; i >= 0; i-- {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		// Check if line contains a markdown link (file entry)
-		if strings.Contains(line, "](") && strings.Contains(line, ")") {
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			return nil
-		}
-	}
-
-	// Wrap around to last change
-	for i := buf.LineCount - 1; i >= currentLine; i-- {
-		iter := buffer.NewBufferIteratorAtLine(buf, i)
-		line := iter.Line()
-		if strings.Contains(line, "](") && strings.Contains(line, ")") {
-			buf.CursorIterator = iter
-			buf.CursorX = 0
-			return nil
-		}
-	}
-
-	return fmt.Errorf("no changes to navigate")
 }

@@ -234,6 +234,10 @@ func compactPRLinks(content string) (string, map[string]string) {
 }
 
 func (e *Editor) openPRDiff(key string, q proxy.PRReviewRequest, diff *buffer.DiffResult, navigationPath string) {
+	e.openReadOnlyDiff(key, q.Path, q.Path+" [PR diff]", "base "+q.Base[:7], "PR "+q.Head[:7], diff, navigationPath)
+}
+
+func (e *Editor) openReadOnlyDiff(key, path, name, leftLabel, rightLabel string, diff *buffer.DiffResult, navigationPath string) {
 	if existing := e.buffers[key+"@current"]; existing != nil {
 		for _, b := range e.findDiffViewForBuffer(existing).AllBuffers() {
 			b.RealPath = navigationPath
@@ -243,20 +247,20 @@ func (e *Editor) openPRDiff(key string, q proxy.PRReviewRequest, diff *buffer.Di
 	}
 	e.saveCurrentBufferState()
 	makePane := func(suffix, label string, lines []buffer.DiffLine) *buffer.Buffer {
-		b := buffer.NewBuffer(createBufferContent(lines), key+suffix, q.Path+" ("+label+")", e.config.DefaultIndentType, e.config.DefaultIndentWidth)
+		b := buffer.NewBuffer(createBufferContent(lines), key+suffix, path+" ("+label+")", e.config.DefaultIndentType, e.config.DefaultIndentWidth)
 		b.RealPath = navigationPath
 		b.IsReadOnly, b.IsInternal = true, true
 		b.DiffHints = lines
 		b.Highlighter = syntax.NewHighlighter()
-		b.Highlighter.SetLanguageFromFileAndContent(q.Path, []byte(b.Rope.String()))
+		b.Highlighter.SetLanguageFromFileAndContent(path, []byte(b.Rope.String()))
 		b.Highlighter.ParseFull([]byte(b.Rope.String()))
 		e.buffers[b.FilePath] = b
 		e.bufferOrder = append(e.bufferOrder, b.FilePath)
 		return b
 	}
-	left := makePane("@HEAD", "base "+q.Base[:7], diff.LeftLines)
-	right := makePane("@current", "PR "+q.Head[:7], diff.RightLines)
-	view := &DiffBufferView{LeftBuffer: left, RightBuffer: right, ActivePane: 1, RealPath: key, Name: q.Path + " [PR diff]"}
+	left := makePane("@HEAD", leftLabel, diff.LeftLines)
+	right := makePane("@current", rightLabel, diff.RightLines)
+	view := &DiffBufferView{LeftBuffer: left, RightBuffer: right, ActivePane: 1, RealPath: key, Name: name}
 	w := e.windows[e.activeWindow]
 	w.Views = append(w.Views, view)
 	w.addBufferToWindow(left)

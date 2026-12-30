@@ -16,17 +16,13 @@ func TestOpenProjectChangesStartsWithoutFileList(t *testing.T) {
 
 	te := NewTestEditor(80, 24)
 	t.Cleanup(te.Close)
+	te.windows = []*Window{newWindow(nil)}
 	te.OpenProjectChanges(repo)
 	te.handlePendingPath()
-	te.WaitForAsyncOperations()
-
-	if te.workingDirectory != repo {
-		t.Fatalf("working directory = %q, want %q", te.workingDirectory, repo)
+	d := waitForChanges(t, te)
+	if te.workingDirectory != repo || len(d.labels) != 1 || d.changes.Files[0].Name != "new.txt" || d.preview == nil {
+		t.Fatalf("expected project dialog for %s, got %q %v %s", repo, te.workingDirectory, d.labels, d.message)
 	}
-	if te.renderingState.IsOverlayActive() {
-		t.Fatal("file list overlay opened")
-	}
-	if te.CurrentBuffer() == nil || te.CurrentBuffer().FilePath != "*Project Changes*" {
-		t.Fatalf("current buffer = %v, want *Project Changes*", te.CurrentBuffer())
-	}
+	te.TypeKeys("scg,")
+	waitForChanges(t, te)
 }

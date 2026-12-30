@@ -139,20 +139,6 @@ func TestErrorReporting(t *testing.T) {
 		// we'll skip this specific test for now
 	})
 
-	t.Run("project changes buffer is read-only", func(t *testing.T) {
-		te := NewTestEditorWithContent(80, 24, "Hello, World!")
-
-		// Try to create project changes buffer
-		// Note: This may fail if proxy is not available, but we can still check the logic
-		te.showProjectChanges(nil)
-
-		// Check if buffer was created
-		if changesBuffer, exists := te.buffers["*Project Changes*"]; exists {
-			if !changesBuffer.IsReadOnly {
-				t.Error("Project Changes buffer should be read-only")
-			}
-		}
-	})
 }
 
 func TestErrorLineRendering(t *testing.T) {

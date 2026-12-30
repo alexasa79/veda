@@ -76,15 +76,10 @@ func (rs *RenderingState) CompleteOverlay(result string) {
 	rs.ClearOverlay()
 	// Opening a file can itself open a recovery dialog. Finish the previous
 	// overlay before performing the jump.
-	if refs, ok := overlay.(*referencesDialog); ok && result == "jump" {
-		refs.jump()
+	if d, ok := overlay.(previewOverlay); ok && (result == "jump" || result == "file") {
+		d.jump(result)
 	}
 	if prompt, ok := overlay.(*UnsavedBufferDialogOverlay); ok && prompt.resume != nil && result != string(widgets.DialogResultYes) {
-		refs := prompt.resume
-		rs.SetOverlay(refs)
-		if refs.preview == nil {
-			refs.path = ""
-			refs.selectReference(refs.refs.CurrentIndex)
-		}
+		prompt.resume.resumePreview()
 	}
 }

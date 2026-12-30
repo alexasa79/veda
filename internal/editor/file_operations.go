@@ -1276,7 +1276,7 @@ func (e *Editor) markBufferDirty() {
 
 // reloadFile reloads the current file or regenerates project changes.
 func (e *Editor) reloadFile(args []string) error {
-	if buf := e.CurrentBuffer(); buf != nil && buf.FilePath == "*Project Changes*" {
+	if _, ok := e.renderingState.GetOverlay().(*projectChangesDialog); ok {
 		return e.showProjectChanges(args)
 	}
 

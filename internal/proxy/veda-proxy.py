@@ -31,7 +31,7 @@ import argparse
 from urllib.parse import urlparse, quote
 
 # Proxy version must match the Go client's ProxyVersion constant.
-PROXY_VERSION = "1.0.58"
+PROXY_VERSION = "1.0.60"
 
 # Set up logging directory
 from datetime import datetime
@@ -2565,82 +2565,51 @@ class VedaProxy:
                 except TypeError:
                     return str(candidate.resolve())
 
-            # Get list of changed files
-            cmd = ['git', 'diff', '--name-status', 'HEAD']
-            result = self._run_shell_command(cmd, cwd=cwd)
-            
-            unstaged_files = {}
-            if result.returncode == 0:
-                for line in result.stdout.strip().split('\n'):
-                    if line:
-                        parts = line.split('\t')
-                        if len(parts) >= 2:
-                            status, filepath = parts[0], parts[1]
-                            unstaged_files[filepath] = status
-            
-            # Get staged files
-            cmd_staged = ['git', 'diff', '--cached', '--name-status']
-            result_staged = self._run_shell_command(cmd_staged, cwd=cwd)
-            
-            staged_files = {}
-            if result_staged.returncode == 0:
-                for line in result_staged.stdout.strip().split('\n'):
-                    if line:
-                        parts = line.split('\t')
-                        if len(parts) >= 2:
-                            status, filepath = parts[0], parts[1]
-                            staged_files[filepath] = status
-            
-            # Get untracked files (not staged, not in HEAD)
-            cmd_untracked = ['git', 'ls-files', '--others', '--exclude-standard']
-            result_untracked = self._run_shell_command(cmd_untracked, cwd=cwd)
+            # Keep paths literal, including spaces and non-ASCII names. Each
+            # preview compares a single path, so show both sides of a move.
+            def statuses(revision):
+                cmd = ['git', 'diff', '--no-renames', '--name-status', '-z', revision, '--']
+                result = self._run_shell_command(cmd, cwd=cwd)
+                fields = result.stdout.split('\0')
+                return dict(zip(fields[1::2], fields[::2]))
 
-            untracked_files = []
-            if result_untracked.returncode == 0 and result_untracked.stdout:
-                for line in result_untracked.stdout.strip().split('\n'):
-                    if line:
-                        untracked_files.append(line)
+            staged = statuses('--cached')
+            files = statuses('HEAD')
+            for path, status in staged.items():
+                files.setdefault(path, status)
+            others = self._run_shell_command(
+                ['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=cwd)
+            for path in others.stdout.split('\0'):
+                if path:
+                    files.setdefault(path, 'A')
 
-            # Combine all changes
-            all_files = {}
-            for f, status in unstaged_files.items():
-                all_files[f] = {'status': status, 'staged': False}
-            for f, status in staged_files.items():
-                if f in all_files:
-                    all_files[f]['staged'] = True
-                else:
-                    all_files[f] = {'status': status, 'staged': True}
-
-            # Add untracked files as added (A) and unstaged
-            for f in untracked_files:
-                if f not in all_files:
-                    all_files[f] = {'status': 'A', 'staged': False}
-            
-            # Get detailed changes for each file
             changes = []
-            for filepath, info in all_files.items():
-                try:
-                    # Get the diff for this file
-                    if info['staged']:
-                        cmd = ['git', 'diff', '--cached', '--', filepath]
-                    else:
-                        cmd = ['git', 'diff', 'HEAD', '--', filepath]
-                    
+            for filepath, status in files.items():
+                # Compare with HEAD even for a partially staged file. New
+                # paths have no HEAD version, including before the first commit.
+                if status == 'A':
+                    cmd = ['git', 'diff', '--no-index', '--numstat', '--', os.devnull, filepath]
                     result = self._run_shell_command(cmd, cwd=cwd)
-                    if result.returncode == 0:
-                        diff_info = self._parse_git_diff(result.stdout)
-                        changes.append({
-                            'file': to_absolute_path(filepath),
-                            'relative_path': filepath,
-                            'status': info['status'],
-                            'staged': info['staged'],
-                            'added_lines': diff_info.get('added', []),
-                            'deleted_lines': diff_info.get('deleted', []),
-                            'hunks': diff_info.get('hunks', [])
-                        })
-                except Exception as e:
-                    logger.error(f"Error processing {filepath}: {e}")
-            
+                    count = result.stdout.partition('\t')[0]
+                    added = int(count) if count.isdigit() else 0
+                    diff = {}
+                else:
+                    cmd = ['git', 'diff', '--no-renames', 'HEAD', '--', filepath]
+                    result = self._run_shell_command(cmd, cwd=cwd)
+                    diff = self._parse_git_diff(result.stdout)
+                    added = len(diff['added'])
+                changes.append({
+                    'file': to_absolute_path(filepath),
+                    'relative_path': filepath,
+                    'status': status,
+                    'staged': filepath in staged,
+                    'added_count': added,
+                    'added_lines': diff.get('added', []),
+                    'deleted_lines': diff.get('deleted', []),
+                    'modified_lines': diff.get('modified', []),
+                    'hunks': diff.get('hunks', [])
+                })
+
             # Gitlinks identify submodules, including ones with ignored dirt.
             # An uninitialized submodule has no .git entry; do not enter it,
             # since Git would resolve it back to the parent repository.
@@ -2678,10 +2647,11 @@ class VedaProxy:
             file_path = Path(path).expanduser().resolve()
             logger.info(f"Resolved file path: {file_path}")
             
-            # Get the git root directory
-            logger.info(f"Running git rev-parse from {file_path.parent}")
-            result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], 
-                                 capture_output=True, text=True, cwd=file_path.parent,
+            # Git can remove the entire containing directory with the file.
+            directory = next(p for p in file_path.parents if p.is_dir())
+            logger.info(f"Running git rev-parse from {directory}")
+            result = subprocess.run(['git', 'rev-parse', '--show-toplevel'],
+                                 capture_output=True, text=True, cwd=directory,
                                  timeout=5)
             if result.returncode != 0:
                 logger.error(f"git rev-parse failed: {result.stderr}")

@@ -32,7 +32,7 @@ type sessionTerminal struct {
 	State    TerminalSessionState
 	Emulator *TerminalEmulator
 }
-type sessionReferencesDialog struct {
+type previewPosition struct {
 	CodeFocus                     bool
 	CursorLine, CursorX, ViewLine int
 }
@@ -53,9 +53,12 @@ type editorSession struct {
 	SearchDirection                            bool
 	Navigation                                 []NavigationEntry
 	ReferenceJumps                             map[int]*ReferencesBuffer
+	ProjectJumps                               map[int]*projectJump
+	ProjectChanges                             *projectChanges
+	ProjectDialog                              *previewPosition
 	Trail                                      *navigationTrail
 	References                                 map[string]*ReferencesBuffer
-	ReferenceDialog                            *sessionReferencesDialog
+	ReferenceDialog                            *previewPosition
 	CurrentReferences, LastActiveSpecialBuffer string
 	LSPStatus                                  map[string]string
 	Terminals                                  map[string]sessionTerminal
@@ -146,6 +149,12 @@ func (e *Editor) SessionState() ([]byte, error) {
 	s.PreviousBuffer = add(e.previousBuffer)
 	// Keep the existing navigation entry encoding readable across :reload.
 	for i, entry := range e.navHistory {
+		if entry.project != nil {
+			if s.ProjectJumps == nil {
+				s.ProjectJumps = make(map[int]*projectJump)
+			}
+			s.ProjectJumps[i] = entry.project
+		}
 		if entry.references != nil {
 			if s.ReferenceJumps == nil {
 				s.ReferenceJumps = make(map[int]*ReferencesBuffer)
@@ -157,17 +166,12 @@ func (e *Editor) SessionState() ([]byte, error) {
 		s.CurrentReferences = referencesName
 		s.References = map[string]*ReferencesBuffer{referencesName: e.currentReferencesBuffer}
 	}
-	if d, ok := e.renderingState.GetOverlay().(*referencesDialog); ok {
-		saved := sessionReferencesDialog{CursorLine: -1}
-		if d.restore != nil {
-			saved = *d.restore
-		} else if d.preview != nil && d.preview.screen != nil {
-			b := d.preview.CurrentBuffer()
-			saved.CursorLine, saved.CursorX = b.CursorIterator.LineNumber(), b.CursorX
-			saved.ViewLine = b.ViewIterator.LineNumber()
-		}
-		saved.CodeFocus = d.codeFocus
-		s.ReferenceDialog = &saved
+	s.ProjectChanges = e.projectChanges
+	switch d := e.renderingState.GetOverlay().(type) {
+	case *referencesDialog:
+		s.ReferenceDialog = d.position()
+	case *projectChangesDialog:
+		s.ProjectDialog = d.position()
 	}
 	for path, ts := range e.terminalSessions {
 		s.Terminals[path] = sessionTerminal{State: *ts, Emulator: ts.term}
@@ -259,6 +263,12 @@ func (e *Editor) RestoreSession(data []byte) error {
 			return fmt.Errorf("invalid references dialog selection")
 		}
 	}
+	if s.ProjectDialog != nil && s.ProjectChanges == nil {
+		return fmt.Errorf("missing project changes")
+	}
+	if list := s.ProjectChanges; list != nil && (list.CurrentIndex < 0 || list.CurrentIndex >= max(1, len(list.Files))) {
+		return fmt.Errorf("invalid project selection")
+	}
 	// Install after validation, so a rejected snapshot never partly replaces state.
 	e.config, e.buffers, e.bufferOrder, e.windows = s.Config, registry, s.BufferOrder, windows
 	e.activeWindow, e.lastWindow, e.previousBuffer = s.ActiveWindow, s.LastWindow, buffers[s.PreviousBuffer]
@@ -272,9 +282,11 @@ func (e *Editor) RestoreSession(data []byte) error {
 	e.navHistory, e.lastActiveSpecialBuffer = s.Navigation, s.LastActiveSpecialBuffer
 	for i := range e.navHistory {
 		e.navHistory[i].references = s.ReferenceJumps[i]
+		e.navHistory[i].project = s.ProjectJumps[i]
 	}
 	e.trail = s.Trail
 	e.currentReferencesBuffer = s.References[s.CurrentReferences]
+	e.projectChanges = s.ProjectChanges
 	e.lspExtensionStatus = s.LSPStatus
 	e.terminalSessions = make(map[string]*TerminalSessionState)
 	for path, saved := range s.Terminals {
@@ -327,11 +339,9 @@ func (e *Editor) RestoreSession(data []byte) error {
 	e.recomputeWindowsLayout()
 	e.updateSearchMatches()
 	if saved := s.ReferenceDialog; saved != nil {
-		d := e.showReferences(e.currentReferencesBuffer)
-		d.codeFocus = saved.CodeFocus
-		if saved.CursorLine >= 0 {
-			d.restore = saved
-		}
+		e.showReferences(e.currentReferencesBuffer).restorePosition(saved)
+	} else if s.ProjectDialog != nil {
+		e.openChangesDialog(e.projectChanges, s.ProjectDialog)
 	}
 	e.startRestoredResources = true
 	return nil

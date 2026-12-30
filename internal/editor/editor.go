@@ -144,7 +144,8 @@ type Editor struct {
 	currentMatch        int            // Index of current match in searchMatches (-1 if none)
 	searchMatchesBuffer *buffer.Buffer // Buffer the searchMatches correspond to (nil if none)
 
-	referenceHighlight *proxy.Range // Selected occurrence in the read-only references preview
+	unifiedDiff        *buffer.DiffResult // Source rows of a unified preview
+	referenceHighlight *proxy.Range       // Selected occurrence in the read-only references preview
 
 	// Flash highlight state
 	flashStartLine int   // Start line of flashed region
@@ -186,6 +187,7 @@ type Editor struct {
 	desiredColumn int // Desired column position when moving up/down (-1 means unset)
 
 	// References tracking
+	projectChanges          *projectChanges
 	currentReferencesBuffer *ReferencesBuffer // Current references buffer for g n/g p navigation
 	lastActiveSpecialBuffer string            // Last active special buffer (*References*, *Diagnostics*, *Project Changes*)
 
@@ -759,10 +761,10 @@ func (e *Editor) render() {
 
 	e.updateCursorWordHighlightTimer()
 
-	_, referencesOpen := e.renderingState.GetOverlay().(*referencesDialog)
+	_, previewOpen := e.renderingState.GetOverlay().(previewOverlay)
 	if e.zenMode {
 		normalStyle := e.config.Theme.GetStyle(e.config.Theme.Normal)
-		if referencesOpen {
+		if previewOpen {
 			normalStyle = dimStyle(normalStyle, inactiveWindowBrightness)
 		}
 		screenW, screenH := e.screen.Size()
@@ -777,7 +779,7 @@ func (e *Editor) render() {
 		}
 	}
 
-	// The references dialog takes focus from all editor windows.
+	// A preview dialog takes focus from all editor windows.
 	for i, win := range e.windows {
 		if e.zenMode && i != e.activeWindow {
 			continue
@@ -796,7 +798,7 @@ func (e *Editor) render() {
 			LL.Debug("render.window[%d]: buffer=%s viewTop=%d cursorLine=%d cursorX=%d", i, win.Buffer.DisplayName(), win.ViewLine, win.CursorLine, win.CursorX)
 		}
 
-		dim := referencesOpen || i != e.activeWindow
+		dim := previewOpen || i != e.activeWindow
 		sub := newWindowScreen(e.screen, win.X, win.Y, win.Width, win.Height, dim)
 		if win.Buffer == nil {
 			e.drawEmptyWindow(sub, i == e.activeWindow)

@@ -57,7 +57,7 @@ func absoluteReferencePath(path string) string {
 
 // LSP paths are absolute even when vd was started with a relative path.
 func (e *Editor) openReferenceBuffer(path string) *buffer.Buffer {
-	if buf := e.CurrentBuffer(); buf.FilePath == path && !e.isDiffBuffer(buf) {
+	if buf := e.CurrentBuffer(); buf != nil && buf.FilePath == path && !e.isDiffBuffer(buf) {
 		return buf
 	}
 	if buf := e.buffers[path]; buf != nil && !e.isDiffBuffer(buf) {
@@ -157,7 +157,7 @@ func (e *Editor) jumpToReferenceLocation(location proxy.Location, reopen *Refere
 	}
 	filePath := referencePath(source, location.URI)
 
-	e.recordNavigation("", reopen)
+	e.recordNavigation("", reopen, nil)
 
 	if buf := e.openReferenceBuffer(filePath); buf != nil {
 		if buf != e.CurrentBuffer() {

@@ -5,12 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// TestProjectChangesListsUntrackedAddedFile verifies that the "*Project Changes*" buffer
-// lists files that were newly created (untracked) in the project.
 func TestProjectChangesListsUntrackedAddedFile(t *testing.T) {
 	repo := NewGitTestRepo(t)
 
@@ -45,20 +42,24 @@ func TestProjectChangesListsUntrackedAddedFile(t *testing.T) {
 		t.Fatalf("write new file: %v", err)
 	}
 
-	// Start editor and open the Project Changes buffer via key binding "s C"
+	// Start editor and open the Project Changes dialog via key binding "s C"
 	te := NewTestEditor(120, 30)
+	t.Cleanup(te.Close)
 	te.Editor.workingDirectory = repo
 	te.TypeKeys("s C")
-	te.WaitForAsyncOperations()
-
-	// Locate the *Project Changes* buffer and check for the new file
-	pc, ok := te.buffers["*Project Changes*"]
-	if !ok || pc == nil {
-		t.Fatalf("Project Changes buffer not opened")
+	d := waitForChanges(t, te)
+	if len(d.labels) != 1 || d.labels[0] != "added.txt" || d.summary != "A  +100 -0" || d.path != canonicalTestPath(filepath.Join(repo, "added.txt")) {
+		t.Fatalf("wrong added file: %v %s", d.labels, d.path)
 	}
-	bufText := pc.Rope.String()
-	addedPath := canonicalTestPath(filepath.Join(repo, "added.txt"))
-	if !strings.Contains(bufText, fmt.Sprintf("](%s)", addedPath)) {
-		t.Fatalf("expected *Project Changes* to list added.txt, but it did not. Buffer was:\n%s", bufText)
+	if d.preview == nil || len(d.preview.CurrentBuffer().DiffHints) != 100 {
+		t.Fatalf("missing new file preview: %s", d.message)
+	}
+	te.TypeKeys("\n")
+	if !te.isDiffViewActive() || te.CurrentBuffer().RealPath != d.path {
+		t.Fatal("Enter didn't open added file diff")
+	}
+	te.TypeKeys("sc")
+	if te.CurrentBuffer().FilePath != d.path || te.CurrentBuffer().IsReadOnly {
+		t.Fatal("sc didn't open added file")
 	}
 }

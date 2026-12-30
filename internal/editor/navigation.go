@@ -8,6 +8,7 @@ import (
 
 // NavigationEntry represents a position in the navigation history
 type NavigationEntry struct {
+	project               *projectJump
 	references            *ReferencesBuffer // Reopen the list over the saved source on g,
 	filePath              string            // Preferred buffer path to return to
 	fallbackFilePath      string            // Real-file fallback if preferred buffer is closed
@@ -107,15 +108,16 @@ func (e *Editor) pushNavigationHistory() {
 }
 
 func (e *Editor) pushNavigationEntry(caller string) {
-	e.recordNavigation(caller, nil)
+	e.recordNavigation(caller, nil, nil)
 }
 
-func (e *Editor) recordNavigation(caller string, refs *ReferencesBuffer) {
+func (e *Editor) recordNavigation(caller string, refs *ReferencesBuffer, project *projectJump) {
 	// Guard against cases where no buffer is active yet
-	if e.CurrentBuffer() == nil {
-		return
-	}
-	if e.CurrentBuffer().FilePath == "" {
+	if e.CurrentBuffer() == nil || e.CurrentBuffer().FilePath == "" {
+		// Starting vd with the changes flag can leave the window empty.
+		if project != nil {
+			e.appendNavigation(caller, NavigationEntry{project: project})
+		}
 		return
 	}
 
@@ -139,6 +141,7 @@ func (e *Editor) recordNavigation(caller string, refs *ReferencesBuffer) {
 	}
 
 	entry := NavigationEntry{
+		project:               project,
 		references:            refs,
 		filePath:              preferredPath,
 		fallbackFilePath:      fallbackPath,
@@ -149,7 +152,10 @@ func (e *Editor) recordNavigation(caller string, refs *ReferencesBuffer) {
 		fallbackTopLineNumber: fallbackViewLine,
 	}
 
-	// Add to history
+	e.appendNavigation(caller, entry)
+}
+
+func (e *Editor) appendNavigation(caller string, entry NavigationEntry) {
 	e.navHistory = append(e.navHistory, entry)
 
 	// Trim history if it exceeds max size
@@ -178,6 +184,10 @@ func (e *Editor) goBack(args []string) error {
 
 		usedPreferredBuffer, found := e.navigateToBufferTarget(entry.filePath, entry.fallbackFilePath)
 		if !found {
+			if entry.project != nil {
+				e.reopenProject(entry.project)
+				return nil
+			}
 			continue
 		}
 		if e.CurrentBuffer() == nil {
@@ -209,13 +219,17 @@ func (e *Editor) goBack(args []string) error {
 			}
 		}
 
-		if entry.references != nil {
+		if entry.references != nil || entry.project != nil {
 			top := entry.fallbackTopLineNumber
 			if usedPreferredBuffer {
 				top = entry.topLineNumber
 			}
 			e.CurrentBuffer().ViewIterator = buffer.NewBufferIteratorAtLine(e.CurrentBuffer(), top)
-			e.showReferences(entry.references)
+			if entry.project != nil {
+				e.reopenProject(entry.project)
+			} else {
+				e.showReferences(entry.references)
+			}
 			return nil
 		}
 		// Position at the center of the screen for better visibility

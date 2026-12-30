@@ -16,46 +16,46 @@ func TestProjectChangesReloadWithCtrlR(t *testing.T) {
 	te := NewTestEditor(100, 24)
 	t.Cleanup(te.Close)
 	te.workingDirectory = repo
+	source := te.CurrentBuffer()
 	te.TypeKeys("s C")
-	te.WaitForAsyncOperations()
-	buf := te.CurrentBuffer()
-	if buf.FilePath != "*Project Changes*" {
-		t.Fatalf("current buffer = %q, want *Project Changes*", buf.FilePath)
+	d := waitForChanges(t, te)
+	if len(d.labels) != 0 || !strings.Contains(strings.Join(te.GetScreenContent(), "\n"), "No changes found.") {
+		t.Fatal("expected empty project changes dialog")
 	}
-	if !strings.Contains(buf.Rope.String(), "No changes found.") {
-		t.Fatalf("expected no changes, got:\n%s", buf.Rope.String())
-	}
-
 	path := filepath.Join(repo, "new.txt")
 	if err := os.WriteFile(path, []byte("new\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	te.PressKey(events.KeyCtrlR, 0)
-	te.WaitForAsyncOperations()
-	if !strings.Contains(buf.Rope.String(), "[new.txt](") {
-		t.Fatalf("refresh did not list new file:\n%s", buf.Rope.String())
+	d = waitForChanges(t, te)
+	if len(d.labels) != 1 || d.preview == nil || d.preview.CurrentBuffer().Rope.String() != "new" {
+		t.Fatalf("refresh failed: %v %s", d.labels, d.message)
 	}
-	if want := strings.Count(buf.Rope.String(), "\n") + 1; buf.LineCount != want {
-		t.Fatalf("line count = %d, want %d", buf.LineCount, want)
+	te.PressKey(events.KeyTab, 0)
+	te.PressKey(events.KeyRight, 0)
+	other := filepath.Join(repo, "a.txt")
+	if err := os.WriteFile(other, []byte("first\n"), 0644); err != nil {
+		t.Fatal(err)
 	}
-	te.TypeKeys("G")
-
+	te.PressKey(events.KeyCtrlR, 0)
+	d = waitForChanges(t, te)
+	if d.changes.CurrentIndex != 1 || !d.codeFocus {
+		t.Fatal("refresh lost selection or focus")
+	}
+	AssertPreviewAt(t, d, 0, 1, "new")
+	if err := os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	te.PressKey(events.KeyCtrlR, 0)
-	te.WaitForAsyncOperations()
-	if !strings.Contains(buf.Rope.String(), "No changes found.") || strings.Contains(buf.Rope.String(), "new.txt") {
-		t.Fatalf("refresh did not remove old entry:\n%s", buf.Rope.String())
+	d = waitForChanges(t, te)
+	if len(d.labels) != 0 || d.preview != nil || te.CurrentBuffer() != source {
+		t.Fatal("refresh retained a stale change or switched the underlying buffer")
 	}
-	if te.CurrentBuffer() != buf || !buf.IsReadOnly || !buf.IsInternal || buf.HasFile() || buf.IsModified {
-		t.Fatal("refresh changed the active buffer or its internal read-only state")
+	te.TypeKeys("q")
+	if te.renderingState.IsOverlayActive() {
+		t.Fatal("empty dialog did not close")
 	}
-	if want := strings.Count(buf.Rope.String(), "\n") + 1; buf.LineCount != want {
-		t.Fatalf("line count = %d, want %d", buf.LineCount, want)
-	}
-	if msg := te.errorManager.GetCurrentError(); msg != "" {
-		t.Fatalf("refresh showed an error: %s", msg)
-	}
-	te.TypeKeys("j")
 }

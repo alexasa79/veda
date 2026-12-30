@@ -1421,8 +1421,10 @@ func (e *Editor) renderPane() {
 		}
 		_ = e.perfTracker.ReportSince("drawEditor.fillLineBg", lineBgFill)
 
-		// Draw line number only for first visual line
-		if wl.IsFirstLine {
+		// Unified previews show just the source line number.
+		if e.unifiedDiff != nil {
+			e.drawUnifiedGutter(wl, screenY)
+		} else if wl.IsFirstLine {
 			lnTimer := e.perfTracker.Start()
 			lineNum := wl.LogicalLineNum + 1 // Line numbers start at 1 (default)
 			var lineNumStr string
@@ -2084,11 +2086,7 @@ func (e *Editor) drawStatusBar() {
 					navText = " diagnostics "
 				}
 			} else if navContext == "changes" {
-				if cur, total, ok := e.getProjectChangesProgress(); ok {
-					navText = fmt.Sprintf(" changes %d/%d ", cur, total)
-				} else {
-					navText = " changes "
-				}
+				navText = e.projectChangesStatus()
 			}
 
 			if navText != "" {

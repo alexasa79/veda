@@ -152,6 +152,17 @@ func (e *Editor) showHelp(args []string) error {
 	helpText.WriteString("Unit suffixes: k (10^3), m (10^6), g/b (10^9), t (10^12)\n")
 	helpText.WriteString("Binary units: ki/kib (2^10), mi/mib (2^20), gi/gib (2^30), ti/tib (2^40), pi/pib (2^50), ei/eib (2^60)\n\n")
 
+	helpText.WriteString("= Project Changes =\n")
+	helpText.WriteString("s C          - List changed files and preview the unified diff against HEAD\n")
+	helpText.WriteString("Arrows, PgUp/PgDn - Select a file or scroll the preview. Tab switches panes\n")
+	helpText.WriteString("Progress     - Current change across the project and within this file\n")
+	helpText.WriteString("Header       - Selected path and, when space allows, ✓ staged, + added, - deleted, ≋ modified\n")
+	helpText.WriteString("gn/gp        - Next/previous change in the preview. f<char> finds a character\n")
+	helpText.WriteString("Enter        - Open the side-by-side diff at the selected line\n")
+	helpText.WriteString("s c          - Open the editable file at the corresponding line\n")
+	helpText.WriteString("Ctrl+R       - Refresh changes. q/Esc returns to the list or closes it\n")
+	helpText.WriteString("g, after a jump - Reopen Project Changes at the same file and line\n\n")
+
 	helpText.WriteString("= References Dialog =\n")
 	helpText.WriteString("gr           - Preview references, starting with the first other occurrence\n")
 	helpText.WriteString("Arrows, PgUp/PgDn - Select a reference or browse the read-only code\n")

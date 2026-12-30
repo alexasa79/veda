@@ -7,12 +7,36 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"veda/internal/buffer"
+	"time"
+	"veda/internal/events"
+	"veda/internal/proxy"
 )
 
-// TestProjectChangesGnNavigation creates a small git repo with changes across files,
-// opens the project changes buffer (s C), then uses "g n" to jump through each change.
-// It verifies we visit actual code locations in the right files/lines, not just the list.
+func waitForChanges(t *testing.T, te *TestEditor) *projectChangesDialog {
+	t.Helper()
+	te.WaitForAsyncOperationsTimeout(5 * time.Second)
+	d, ok := te.renderingState.GetOverlay().(*projectChangesDialog)
+	if !ok || te.hasAsyncOperations() {
+		t.Fatalf("expected Project Changes, got %T, error %q", te.renderingState.GetOverlay(), te.errorManager.GetCurrentError())
+	}
+	te.render()
+	return d
+}
+
+func TestProjectChangeGroups(t *testing.T) {
+	// Separate edits can share a single Git patch header. A deletion repeats
+	// the anchor number once for each deleted line.
+	f := projectFileSummary(proxy.ProjectChange{
+		Status: "M", AddedLines: []int{2, 3, 7}, DeletedLines: []int{6, 6, 9, 10}, ModifiedLines: []int{12, 13},
+	})
+	if f.Groups != 6 || f.FirstLine != 1 {
+		t.Fatalf("wrong change summary: %+v", f)
+	}
+	if added := projectFileSummary(proxy.ProjectChange{Status: "A", AddedCount: 50}); added.Groups != 1 {
+		t.Fatalf("added file has %d groups", added.Groups)
+	}
+}
+
 func TestProjectChangesGnNavigation(t *testing.T) {
 	repo := NewGitTestRepo(t)
 
@@ -50,6 +74,12 @@ func TestProjectChangesGnNavigation(t *testing.T) {
 	run("git", "add", ".")
 	run("git", "commit", "-m", "initial")
 
+	// Stage only the first change. Both hunks must count against HEAD.
+	staged := strings.Replace(string(f1Lines), "A 10\n", "A ten\n", 1)
+	if err := os.WriteFile(filepath.Join(repo, "file1.txt"), []byte(staged), 0644); err != nil {
+		t.Fatal(err)
+	}
+	run("git", "add", "file1.txt")
 	// Modify file1 at two far-apart lines (creates two hunks)
 	// Change line 10 and 90
 	var f1Mod []byte
@@ -81,131 +111,101 @@ func TestProjectChangesGnNavigation(t *testing.T) {
 
 	// Start editor, set working directory to the repo, and open Project Changes via key binding "s C"
 	te := NewTestEditor(120, 30)
-	te.Editor.workingDirectory = repo
+	te.Editor.workingDirectory = canonicalTestPath(repo)
 
-	// Open the project changes buffer
+	t.Cleanup(te.Close)
+	source := te.CurrentBuffer()
 	te.TypeKeys("s C")
-	te.WaitForAsyncOperations()
-
-	// Ensure the project changes buffer exists
-	pcBuf, ok := te.buffers["*Project Changes*"]
-	if !ok || pcBuf == nil {
-		t.Fatalf("Project Changes buffer not opened")
+	d := waitForChanges(t, te)
+	if te.CurrentBuffer() != source || te.buffers[projectChangesName] != nil || len(d.labels) != 2 ||
+		d.labels[0] != "file1.txt" || d.labels[1] != "file2.txt" || d.summary != "M✓  +0 -0 ≋2" {
+		t.Fatalf("unexpected file list: %v", d.labels)
 	}
-	if te.CurrentBuffer() != pcBuf {
-		t.Fatalf("expected to be in *Project Changes* buffer after s C")
+	if d.preview == nil || !d.preview.CurrentBuffer().IsReadOnly {
+		t.Fatalf("expected read-only preview: %s", d.message)
 	}
-	projectChangesText := pcBuf.Rope.String()
-	rows := 0
-	for _, line := range strings.Split(projectChangesText, "\n") {
-		if !strings.Contains(line, "#diff#L") {
-			continue
-		}
-		rows++
-		if !strings.Contains(line, "[File](") || !strings.Contains(line, " +") || !strings.Contains(line, "[M]") || !strings.Contains(line, ".txt") {
-			t.Fatalf("expected file, status, both links, and summary on one line, got: %s", line)
-		}
-	}
-	if rows != 2 || strings.Contains(projectChangesText, "## ") || len(strings.Split(strings.TrimSpace(projectChangesText), "\n")) != 6 {
-		t.Fatalf("expected two consecutive file rows below the summary, got:\n%s", projectChangesText)
-	}
-	if !strings.Contains(projectChangesText, "[file1.txt](") || !strings.Contains(projectChangesText, "[file2.txt](") {
-		t.Fatalf("expected changed file names and statuses, got:\n%s", projectChangesText)
-	}
-	if strings.Count(projectChangesText, "#diff#L") != 2 || strings.Count(projectChangesText, "[File](") != 2 {
-		t.Fatalf("expected one diff link and one file link per changed file, got:\n%s", projectChangesText)
-	}
-	if !strings.Contains(projectChangesText, "+0 -0, 2 modified [M]") || !strings.Contains(projectChangesText, "+1 -0 [M]") {
-		t.Fatalf("expected per-file change summaries, got:\n%s", projectChangesText)
-	}
-
-	// Collect the first-change targets from each file's diff link.
-	type target struct {
-		path string
-		line int
-	}
-	var targets []target
-	for i := 0; i < pcBuf.LineCount; i++ {
-		it := buffer.NewBufferIteratorAtLine(pcBuf, i)
-		line := it.Line()
-		if p, ln, ok := parseProjectChangeLink(line); ok {
-			if !filepath.IsAbs(p) {
-				t.Fatalf("expected absolute path in project changes link, got %s", p)
-			}
-			targets = append(targets, target{path: p, line: ln})
-		}
-	}
-	if len(targets) != 2 {
-		t.Fatalf("expected one diff target per changed file, got %d", len(targets))
-	}
-
-	// Visit each target with "g n" and verify we open the right file at the first actual changed line
-	for idx, tg := range targets {
-		te.TypeKeys("g n")
-		// After navigation, current buffer should be the opened file
-		buf := te.CurrentBuffer()
-		if buf == nil || buf.IsInternal || buf.FilePath == "*Project Changes*" {
-			t.Fatalf("after g n #%d, expected to be in a file buffer, got %v", idx, func() string {
-				if buf == nil {
-					return "<nil>"
-				}
-				return buf.FilePath
-			}())
-		}
-		expectedPath := tg.path
-		if buf.FilePath != expectedPath {
-			t.Fatalf("after g n #%d, expected path %s, got %s", idx, expectedPath, buf.FilePath)
-		}
-		// Cursor should be at the first actual changed line at or after the hunk start
-		fc, err := te.Editor.proxyManager.GetFile(expectedPath, true)
-		if err != nil {
-			t.Fatalf("GetFile for %s: %v", expectedPath, err)
-		}
-		// Find minimal changed line >= tg.line
-		minLine := 0
-		push := func(lines []int) {
-			for _, v := range lines {
-				if v >= tg.line && (minLine == 0 || v < minLine) {
-					minLine = v
-				}
+	assertProgress := func(project, file string) {
+		t.Helper()
+		te.render()
+		if te.renderingState.IsOverlayActive() {
+			got := te.mockScreen.GetLine(3)
+			if !strings.Contains(got, "Project Changes "+project+" · File Changes "+file+" ") || !strings.Contains(got, "── "+d.relativePath()) {
+				t.Fatalf("wrong header: %q", got)
 			}
 		}
-		push(fc.Changes.Added)
-		push(fc.Changes.Modified)
-		if minLine == 0 {
-			t.Fatalf("no changed line found at or after %d in %s", tg.line, expectedPath)
-		}
-		_, y := te.GetCursorPosition()
-		if y != minLine-1 {
-			t.Fatalf("after g n #%d, expected line %d, got %d (hunk start was %d)", idx, minLine-1, y, tg.line-1)
-		}
-		// Also assert that the project changes buffer linked to the first actual changed line
-		if tg.line != minLine {
-			t.Fatalf("project changes link expected to anchor at %d but it anchors at %d", minLine, tg.line)
-		}
-		// lastActiveSpecialBuffer should remain pointing to Project Changes for contextual navigation
-		if te.Editor.lastActiveSpecialBuffer != "*Project Changes*" {
-			t.Fatalf("lastActiveSpecialBuffer lost; expected *Project Changes*, got %s", te.Editor.lastActiveSpecialBuffer)
+		if got := te.mockScreen.GetLine(te.getStatusBarY()); !strings.Contains(got, "project changes "+project+"  file changes "+file) {
+			t.Fatalf("wrong status: %q", got)
 		}
 	}
+	AssertPreviewAt(t, d, 9, 0, "A 10")
+	assertProgress("1/3", "1/2")
+	te.TypeKeys("gn")
+	assertProgress("2/3", "2/2")
+	te.TypeKeys("gn")
+	assertProgress("1/3", "1/2")
+	te.PressKey(events.KeyTab, 0)
+	te.TypeKeys("gn")
+	AssertPreviewAt(t, d, 90, 0, "A 90")
+	assertProgress("2/3", "2/2")
+	te.TypeKeys("gp")
+	AssertPreviewAt(t, d, 9, 0, "A 10")
+	te.PressKey(events.KeyDown, 0)
+	te.TypeKeys("ft")
+	AssertPreviewAt(t, d, 10, 2, "A ten")
+	assertProgress("1/3", "1/2")
+	te.PressKey(events.KeyEnter, 0)
+	if !te.isDiffViewActive() || te.CurrentBuffer().RealPath != d.path {
+		t.Fatal("Enter did not open diff")
+	}
+	AssertCursorAt(t, te, 2, 9)
+	assertProgress("1/3", "1/2")
+	te.TypeKeys("gn")
+	assertProgress("2/3", "2/2")
+	te.TypeKeys("gpft")
+	te.TypeKeys("sc")
+	if te.CurrentBuffer().FilePath != d.path {
+		t.Fatal("expected working file")
+	}
+	AssertCursorAt(t, te, 2, 9)
+	te.TypeKeys("g,")
+	d = waitForChanges(t, te)
+	AssertPreviewAt(t, d, 10, 2, "A ten")
+	te.PressKey(events.KeyDown, 0)
+	d = waitForChanges(t, te)
+	AssertPreviewAt(t, d, 59, 0, "B INSERT")
+	assertProgress("3/3", "1/1")
+	te.PressKey(events.KeyUp, 0)
+	d = waitForChanges(t, te)
+	assertProgress("1/3", "1/2")
+	te.PressKey(events.KeyDown, 0)
+	d = waitForChanges(t, te)
+	assertProgress("3/3", "1/1")
+	if d.summary != "M  +1 -0" {
+		t.Fatal("missing second file counts")
+	}
+	te.TypeKeys("sc")
+	if te.CurrentBuffer().FilePath != d.path {
+		t.Fatal("sc did not open file 2")
+	}
+	AssertCursorAt(t, te, 0, 59)
+	te.TypeKeys("gn")
+	if filepath.Base(te.CurrentBuffer().FilePath) != "file1.txt" {
+		t.Fatal("gn did not wrap to first file")
+	}
+	AssertCursorAt(t, te, 0, 9)
+	te.TypeKeys("gp")
+	AssertCursorAt(t, te, 0, 59)
+	te.TypeKeys("g,")
+	d = waitForChanges(t, te)
+	if d.changes.CurrentIndex != 1 {
+		t.Fatal("g, lost selection")
+	}
+}
 
-	// Following a Diff link opens the diff view at that file's first change.
-	te.switchToBuffer(pcBuf)
-	for i := 0; i < pcBuf.LineCount; i++ {
-		it := buffer.NewBufferIteratorAtLine(pcBuf, i)
-		line := it.Line()
-		if strings.Contains(line, "#diff#L") {
-			pcBuf.CursorIterator = it
-			pcBuf.CursorX = strings.Index(line, "[") + 1
-			break
-		}
-	}
-	te.TypeKeys("\n")
-	te.WaitForAsyncOperations()
-	if !te.isDiffViewActive() {
-		t.Fatal("expected Diff link to open a diff view")
-	}
-	if te.CurrentBuffer().RealPath != targets[0].path {
-		t.Fatalf("expected diff view for %s, got %s", targets[0].path, te.CurrentBuffer().RealPath)
+func AssertPreviewAt(t *testing.T, d *projectChangesDialog, row, x int, text string) {
+	t.Helper()
+	b := d.preview.CurrentBuffer()
+	if b.CursorIterator.LineNumber() != row || b.CursorX != x || b.CursorIterator.Line() != text {
+		t.Fatalf("preview at (%d,%d) %q, expected (%d,%d) %q", b.CursorIterator.LineNumber(), b.CursorX, b.CursorIterator.Line(), row, x, text)
 	}
 }

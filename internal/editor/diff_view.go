@@ -132,7 +132,6 @@ func (e *Editor) StartDiffViewForCurrentBuffer() error {
 	filePath := originalBuffer.FilePath
 	currentContent := originalBuffer.Rope.String()
 	currentCursorLine := originalBuffer.CursorIterator.LineNumber()
-	currentCursorX := originalBuffer.CursorX
 	cursorVisualLine, _ := e.GetCursorVisualPosition()
 	LL.Debug("StartDiffViewForCurrentBuffer: File=%s, CurrentContentLen=%d", filePath, len(currentContent))
 
@@ -146,9 +145,17 @@ func (e *Editor) StartDiffViewForCurrentBuffer() error {
 
 	// Compute diff to create aligned content with same number of lines
 	diffResult := e.computeDiffViaProxy(previousContent, currentContent)
+	e.openAlignedDiff(diffResult, rightDiffRow(diffResult.RightLines, currentCursorLine), cursorVisualLine)
+	return nil
+}
+
+// Reuse the exact alignment already displayed by the project preview.
+func (e *Editor) openAlignedDiff(diffResult *buffer.DiffResult, diffCursorLine, cursorVisualLine int) {
+	originalBuffer := e.CurrentBuffer()
+	filePath := originalBuffer.FilePath
+	currentCursorX := originalBuffer.CursorX
 	alignedHeadContent := createBufferContent(diffResult.LeftLines)
 	alignedCurrentContent := createBufferContent(diffResult.RightLines)
-	diffCursorLine := rightDiffRow(diffResult.RightLines, currentCursorLine)
 
 	LL.Debug("StartDiffViewForCurrentBuffer: Aligned content created - Head lines: %d, Current lines: %d",
 		len(diffResult.LeftLines), len(diffResult.RightLines))
@@ -271,8 +278,6 @@ func (e *Editor) StartDiffViewForCurrentBuffer() error {
 	win.CursorX = currentBuffer.CursorX
 
 	LL.Debug("StartDiffViewForCurrentBuffer: Diff view setup complete")
-
-	return nil
 }
 
 // createSecondWindow creates a second window if it doesn't exist

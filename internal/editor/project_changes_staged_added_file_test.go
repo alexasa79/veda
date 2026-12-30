@@ -5,12 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// TestProjectChangesListsStagedAddedFile verifies that newly added and staged files
-// appear in the Project Changes buffer and are marked as staged (A●).
 func TestProjectChangesListsStagedAddedFile(t *testing.T) {
 	repo := NewGitTestRepo(t)
 
@@ -45,24 +42,24 @@ func TestProjectChangesListsStagedAddedFile(t *testing.T) {
 	}
 	run("git", "add", "added.txt")
 
-	// Open Project Changes buffer
+	// Open Project Changes dialog
 	te := NewTestEditor(120, 30)
+	t.Cleanup(te.Close)
 	te.Editor.workingDirectory = repo
 	te.TypeKeys("s C")
-	te.WaitForAsyncOperations()
-
-	pc, ok := te.buffers["*Project Changes*"]
-	if !ok || pc == nil {
-		t.Fatalf("Project Changes buffer not opened")
+	d := waitForChanges(t, te)
+	if len(d.labels) != 1 || d.labels[0] != "added.txt" || d.summary != "A✓  +120 -0" || d.path != canonicalTestPath(filepath.Join(repo, "added.txt")) {
+		t.Fatalf("wrong added file: %v %s", d.labels, d.path)
 	}
-	bufText := pc.Rope.String()
-
-	// Expect the added file to be listed and flagged as staged (A●)
-	addedPath := canonicalTestPath(filepath.Join(repo, "added.txt"))
-	if !strings.Contains(bufText, fmt.Sprintf("](%s)", addedPath)) {
-		t.Fatalf("expected Project Changes to list added.txt, but got:\n%s", bufText)
+	if d.preview == nil || len(d.preview.CurrentBuffer().DiffHints) != 120 {
+		t.Fatalf("missing new file preview: %s", d.message)
 	}
-	if !strings.Contains(bufText, "[added.txt](") || !strings.Contains(bufText, "[A●]") {
-		t.Fatalf("expected Project Changes to mark added.txt as staged (A●), but got:\n%s", bufText)
+	te.TypeKeys("\n")
+	if !te.isDiffViewActive() || te.CurrentBuffer().RealPath != d.path {
+		t.Fatal("Enter didn't open added file diff")
+	}
+	te.TypeKeys("sc")
+	if te.CurrentBuffer().FilePath != d.path || te.CurrentBuffer().IsReadOnly {
+		t.Fatal("sc didn't open added file")
 	}
 }
