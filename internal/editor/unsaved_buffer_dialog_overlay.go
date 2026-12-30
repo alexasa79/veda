@@ -12,11 +12,14 @@ type UnsavedBufferDialogOverlay struct {
 	action   string
 	multiple bool
 	editor   *Editor
+	resume   *referencesDialog
 }
 
 // NewUnsavedBufferDialogOverlay creates a new unsaved buffer dialog overlay
 func NewUnsavedBufferDialogOverlay(dialog *widgets.YesNoDialog, fileName, action string, multiple bool, editor *Editor) *UnsavedBufferDialogOverlay {
+	refs, _ := editor.renderingState.GetOverlay().(*referencesDialog)
 	return &UnsavedBufferDialogOverlay{
+		resume:   refs,
 		dialog:   dialog,
 		fileName: fileName,
 		action:   action,

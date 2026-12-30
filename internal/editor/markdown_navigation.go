@@ -17,19 +17,8 @@ var markdownLinkRegex = regexp.MustCompile(`\[([^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*
 
 const markdownDiffSuffix = "#diff"
 
-// jumpToReference is a command wrapper that checks if we're in a references buffer or on a markdown link
+// Enter follows Markdown links when the references dialog is closed.
 func (e *Editor) jumpToReference(args []string) error {
-	// Check if current buffer is a references buffer
-	_, isRefsBuffer := e.referencesBuffers[e.CurrentBuffer().DisplayName()]
-	if isRefsBuffer {
-		// Try the index-based approach first for references buffers
-		if err := e.jumpToReferenceUnderCursor(args); err == nil {
-			return nil
-		}
-		// Fall through to try markdown link parsing
-	}
-
-	// Check if we're on a markdown link (works in any buffer including references)
 	if link, lineNum := e.getMarkdownLinkAtCursor(); link != "" {
 		return e.openMarkdownLink(link, lineNum)
 	}

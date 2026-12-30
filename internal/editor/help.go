@@ -152,8 +152,14 @@ func (e *Editor) showHelp(args []string) error {
 	helpText.WriteString("Unit suffixes: k (10^3), m (10^6), g/b (10^9), t (10^12)\n")
 	helpText.WriteString("Binary units: ki/kib (2^10), mi/mib (2^20), gi/gib (2^30), ti/tib (2^40), pi/pib (2^50), ei/eib (2^60)\n\n")
 
-	helpText.WriteString("= References Buffer =\n")
-	helpText.WriteString("Enter        - Jump to reference under cursor\n")
+	helpText.WriteString("= References Dialog =\n")
+	helpText.WriteString("gr           - Preview references, starting with the first other occurrence\n")
+	helpText.WriteString("Arrows, PgUp/PgDn - Select a reference or browse the read-only code\n")
+	helpText.WriteString("Tab          - Switch between the list and code\n")
+	helpText.WriteString(":            - Run an editor command from either pane (Esc cancels)\n")
+	helpText.WriteString("Enter        - Jump to the selected reference from either pane\n")
+	helpText.WriteString("q, Esc, g,   - Return to the list from code, or close from the list\n")
+	helpText.WriteString("g, after a jump - Reopen the list at the selected reference\n")
 	helpText.WriteString("gn/gp        - Navigate through all references\n\n")
 
 	helpText.WriteString("= Visual Mode =\n")

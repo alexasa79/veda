@@ -75,24 +75,17 @@ func baz() {
 	time.Sleep(3 * time.Second)
 
 	// Create editor with the content
-	te := NewTestEditorWithContent(80, 24, initialContent)
+	te := NewTestEditor(80, 24)
+	te.proxyManager.Close()
 	te.Editor.proxyManager = pm
-	te.CurrentBuffer().FilePath = testFilePath
+	te.finishOpenFile(testFilePath, initialContent, nil, "", nil)
 	te.Editor.lspExtensionStatus[filepath.Ext(testFilePath)] = "ready"
-	te.buffers[testFilePath] = te.CurrentBuffer()
 
 	// Find references to "bar" - cursor should be on the "bar()" call in foo()
 	// Position cursor on line 3 (0-indexed), at "bar" in "bar()"
 	te.SetCursorPosition(1, 3) // x=1 is at 'b' in "\tbar()"
 
-	// Call find-references
-	err = te.findReferences(nil)
-	if err != nil {
-		t.Logf("findReferences error (may be expected if LSP not ready): %v", err)
-	}
-
-	// Wait for references to be populated
-	time.Sleep(1 * time.Second)
+	te.TypeKeys("gr")
 
 	if te.currentReferencesBuffer == nil || len(te.currentReferencesBuffer.References) == 0 {
 		t.Skip("LSP did not return references; skipping test")
@@ -122,12 +115,12 @@ func baz() {
 	originalLine := te.currentReferencesBuffer.References[bazBarRefIndex].Range.Start.Line
 	t.Logf("Original line for baz's bar() call: %d", originalLine)
 
-	// Switch back to the source file buffer for editing
-	sourceBuffer := te.buffers[testFilePath]
-	if sourceBuffer == nil {
-		t.Fatal("Source buffer not found")
+	dialog, ok := te.renderingState.GetOverlay().(*referencesDialog)
+	if !ok || dialog.refs.References[dialog.refs.CurrentIndex].Range.Start.Line == 3 {
+		t.Fatal("gr should preview a different reference")
 	}
-	te.switchToBuffer(sourceBuffer)
+	te.TypeKeys("q")
+	AssertCursorAt(t, te, 1, 3)
 
 	// Now insert 2 lines after foo() but before baz()
 	// This should push baz's reference down by 2 lines

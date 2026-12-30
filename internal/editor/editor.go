@@ -34,7 +34,7 @@ type ReferencesBuffer struct {
 	SourceFile   string           // File where find-references was called
 	SourceLine   int              // Line where find-references was called
 	SourceChar   int              // Character where find-references was called
-	BufferName   string           // Name of the buffer displaying these references
+	FirstVisible int              // Top row of the list when revisiting a jump
 	SymbolName   string           // Name of the symbol being referenced
 }
 
@@ -144,6 +144,8 @@ type Editor struct {
 	currentMatch        int            // Index of current match in searchMatches (-1 if none)
 	searchMatchesBuffer *buffer.Buffer // Buffer the searchMatches correspond to (nil if none)
 
+	referenceHighlight *proxy.Range // Selected occurrence in the read-only references preview
+
 	// Flash highlight state
 	flashStartLine int   // Start line of flashed region
 	flashStartChar int   // Start char of flashed region
@@ -184,9 +186,8 @@ type Editor struct {
 	desiredColumn int // Desired column position when moving up/down (-1 means unset)
 
 	// References tracking
-	currentReferencesBuffer *ReferencesBuffer            // Current references buffer for g n/g p navigation
-	referencesBuffers       map[string]*ReferencesBuffer // All references buffers by buffer name
-	lastActiveSpecialBuffer string                       // Last active special buffer (*References*, *Diagnostics*, *Project Changes*)
+	currentReferencesBuffer *ReferencesBuffer // Current references buffer for g n/g p navigation
+	lastActiveSpecialBuffer string            // Last active special buffer (*References*, *Diagnostics*, *Project Changes*)
 
 	// Working directory
 	workingDirectory        string // Current working directory (can include HOST: prefix)
@@ -358,7 +359,6 @@ func NewWithScreen(screen Screen) (*Editor, error) {
 		flashEndTime:           0,
 		transientInfoMessage:   "",
 		transientInfoActive:    false,
-		referencesBuffers:      make(map[string]*ReferencesBuffer),
 		// Removed lspRequestChan and proxyResponseChan - using goroutines on demand
 		whitespaceStyle:          newWhitespaceStyle(config.Theme.GetStyle(config.Theme.Whitespace)),
 		cursorWordHighlightDelay: 200 * time.Millisecond,
@@ -759,8 +759,12 @@ func (e *Editor) render() {
 
 	e.updateCursorWordHighlightTimer()
 
+	_, referencesOpen := e.renderingState.GetOverlay().(*referencesDialog)
 	if e.zenMode {
 		normalStyle := e.config.Theme.GetStyle(e.config.Theme.Normal)
+		if referencesOpen {
+			normalStyle = dimStyle(normalStyle, inactiveWindowBrightness)
+		}
 		screenW, screenH := e.screen.Size()
 		contentH := screenH - 1
 		if contentH < 0 {
@@ -773,7 +777,7 @@ func (e *Editor) render() {
 		}
 	}
 
-	// Draw each window using a windowScreen. Inactive windows are dimmed.
+	// The references dialog takes focus from all editor windows.
 	for i, win := range e.windows {
 		if e.zenMode && i != e.activeWindow {
 			continue
@@ -792,16 +796,12 @@ func (e *Editor) render() {
 			LL.Debug("render.window[%d]: buffer=%s viewTop=%d cursorLine=%d cursorX=%d", i, win.Buffer.DisplayName(), win.ViewLine, win.CursorLine, win.CursorX)
 		}
 
-		// Handle empty windows (Buffer == nil)
+		dim := referencesOpen || i != e.activeWindow
+		sub := newWindowScreen(e.screen, win.X, win.Y, win.Width, win.Height, dim)
 		if win.Buffer == nil {
-			dim := i != e.activeWindow
-			sub := newWindowScreen(e.screen, win.X, win.Y, win.Width, win.Height, dim)
 			e.drawEmptyWindow(sub, i == e.activeWindow)
 			continue
 		}
-		// Prepare sub-screen
-		dim := i != e.activeWindow
-		sub := newWindowScreen(e.screen, win.X, win.Y, win.Width, win.Height, dim)
 		// Measure prepare phase
 		winTimer = e.perfTracker.ReportSince("drawWindows.window.prepare", winTimer)
 

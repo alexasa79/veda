@@ -8,87 +8,48 @@ import (
 	"veda/internal/buffer"
 )
 
-// getNavigationContext returns a string describing what g n/g p will navigate
+// References are a dialog, so their navigation context needs no open buffer.
 func (e *Editor) getNavigationContext() string {
-	// Check if we have an active special buffer
-	if e.lastActiveSpecialBuffer != "" {
-		// Verify it still exists
-		if _, exists := e.buffers[e.lastActiveSpecialBuffer]; exists {
-			if strings.HasPrefix(e.lastActiveSpecialBuffer, "*References:") {
-				if e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
-					return fmt.Sprintf("refs:%s", e.currentReferencesBuffer.SymbolName)
-				}
-			} else if e.lastActiveSpecialBuffer == "*Diagnostics*" {
-				return "diagnostics"
-			} else if e.lastActiveSpecialBuffer == "*Project Changes*" {
-				return "changes"
-			}
+	name := e.lastActiveSpecialBuffer
+	if strings.HasPrefix(name, "*References:") && e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
+		return "references"
+	}
+	if e.buffers[name] != nil {
+		switch name {
+		case "*Diagnostics*":
+			return "diagnostics"
+		case "*Project Changes*":
+			return "changes"
 		}
 	}
-
-	// Don't show git changes in status bar - g n/g p will silently navigate them
 	return ""
 }
 
-// nextContextualItem jumps to the next item based on active context
 func (e *Editor) nextContextualItem(args []string) error {
-	// In a diff view, navigate hunks within the diff rather than dispatching
-	// to project changes (which would call openFile and exit the diff).
-	if e.isDiffViewActive() {
-		return e.nextGitChange()
-	}
-
-	// Check if we have an active special buffer
-	if e.lastActiveSpecialBuffer != "" {
-		// Verify it still exists
-		if _, exists := e.buffers[e.lastActiveSpecialBuffer]; exists {
-			if strings.HasPrefix(e.lastActiveSpecialBuffer, "*References:") {
-				// Navigate references
-				if e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
-					return e.nextReference(args)
-				}
-			} else if e.lastActiveSpecialBuffer == "*Diagnostics*" {
-				// Navigate to next diagnostic in *Diagnostics* buffer
-				return e.nextDiagnosticInBuffer()
-			} else if e.lastActiveSpecialBuffer == "*Project Changes*" {
-				// Navigate to next change across the project (open file and jump to hunk)
-				return e.nextProjectChange()
-			}
+	if !e.isDiffViewActive() {
+		switch e.getNavigationContext() {
+		case "references":
+			return e.nextReference(args)
+		case "diagnostics":
+			return e.nextDiagnosticInBuffer()
+		case "changes":
+			return e.nextProjectChange()
 		}
 	}
-
-	// No special buffer active, navigate git changes in current file
 	return e.nextGitChange()
 }
 
-// previousContextualItem jumps to the previous item based on active context
 func (e *Editor) previousContextualItem(args []string) error {
-	// In a diff view, navigate hunks within the diff rather than dispatching
-	// to project changes (which would call openFile and exit the diff).
-	if e.isDiffViewActive() {
-		return e.previousGitChange()
-	}
-
-	// Check if we have an active special buffer
-	if e.lastActiveSpecialBuffer != "" {
-		// Verify it still exists
-		if _, exists := e.buffers[e.lastActiveSpecialBuffer]; exists {
-			if strings.HasPrefix(e.lastActiveSpecialBuffer, "*References:") {
-				// Navigate references
-				if e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
-					return e.previousReference(args)
-				}
-			} else if e.lastActiveSpecialBuffer == "*Diagnostics*" {
-				// Navigate to previous diagnostic in *Diagnostics* buffer
-				return e.previousDiagnosticInBuffer()
-			} else if e.lastActiveSpecialBuffer == "*Project Changes*" {
-				// Navigate to previous change across the project (open file and jump to hunk)
-				return e.previousProjectChange()
-			}
+	if !e.isDiffViewActive() {
+		switch e.getNavigationContext() {
+		case "references":
+			return e.previousReference(args)
+		case "diagnostics":
+			return e.previousDiagnosticInBuffer()
+		case "changes":
+			return e.previousProjectChange()
 		}
 	}
-
-	// No special buffer active, navigate git changes in current file
 	return e.previousGitChange()
 }
 

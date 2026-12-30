@@ -67,7 +67,7 @@ func (ws *windowScreen) SetContent(x, y int, mainc rune, combc []rune, style ui.
 		return
 	}
 	if ws.dim {
-		style = dimStyle(style, 0.55)
+		style = dimStyle(style, inactiveWindowBrightness)
 	}
 	ws.base.SetContent(ws.x+x, ws.y+y, mainc, combc, style)
 }
@@ -363,8 +363,9 @@ func (e *Editor) recomputeWindowsLayout() {
 	}
 }
 
-// dimStyle produces a dimmer version of a style by squashing RGB channels toward
-// their average. This visually reduces contrast without needing new theme styles.
+const inactiveWindowBrightness = 0.55
+
+// dimStyle scales foreground and background RGB channels together.
 func dimStyle(s ui.Style, factor float32) ui.Style {
 	fg, bg, attrs := s.Decompose()
 	s.Fg = dimColor(fg, factor)

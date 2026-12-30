@@ -8,8 +8,9 @@ import (
 
 // NavigationEntry represents a position in the navigation history
 type NavigationEntry struct {
-	filePath              string // Preferred buffer path to return to
-	fallbackFilePath      string // Real-file fallback if preferred buffer is closed
+	references            *ReferencesBuffer // Reopen the list over the saved source on g,
+	filePath              string            // Preferred buffer path to return to
+	fallbackFilePath      string            // Real-file fallback if preferred buffer is closed
 	cursorX               int
 	cursorLineNumber      int // Preferred-buffer line number
 	topLineNumber         int // Preferred-buffer top visible line number
@@ -106,6 +107,10 @@ func (e *Editor) pushNavigationHistory() {
 }
 
 func (e *Editor) pushNavigationEntry(caller string) {
+	e.recordNavigation(caller, nil)
+}
+
+func (e *Editor) recordNavigation(caller string, refs *ReferencesBuffer) {
 	// Guard against cases where no buffer is active yet
 	if e.CurrentBuffer() == nil {
 		return
@@ -134,6 +139,7 @@ func (e *Editor) pushNavigationEntry(caller string) {
 	}
 
 	entry := NavigationEntry{
+		references:            refs,
 		filePath:              preferredPath,
 		fallbackFilePath:      fallbackPath,
 		cursorX:               e.CurrentBuffer().CursorX,
@@ -203,6 +209,15 @@ func (e *Editor) goBack(args []string) error {
 			}
 		}
 
+		if entry.references != nil {
+			top := entry.fallbackTopLineNumber
+			if usedPreferredBuffer {
+				top = entry.topLineNumber
+			}
+			e.CurrentBuffer().ViewIterator = buffer.NewBufferIteratorAtLine(e.CurrentBuffer(), top)
+			e.showReferences(entry.references)
+			return nil
+		}
 		// Position at the center of the screen for better visibility
 		e.scrollToCenter()
 		return nil

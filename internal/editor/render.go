@@ -479,7 +479,10 @@ func (e *Editor) drawTextRow(x, y int, style ui.Style, text string, textOffset i
 			useMatchStyle = true
 		}
 
-		if inFlash {
+		if ref := e.referenceHighlight; ref != nil && x > 0 && lineNum == ref.Start.Line &&
+			charPosInLine >= ref.Start.Character && charPosInLine < ref.End.Character {
+			currentStyle = theme.ApplyBackgroundStyle(runeStyle, searchStyle)
+		} else if inFlash {
 			// Flash takes highest precedence
 			currentStyle = theme.ApplyBackgroundStyle(runeStyle, flashStyle)
 		} else if inSpellCheck {
@@ -2071,12 +2074,9 @@ func (e *Editor) drawStatusBar() {
 			navHighlightStyle.Attrs |= ui.AttrBold
 
 			var navText string
-			if strings.HasPrefix(navContext, "refs:") {
-				// References navigation
-				if e.currentReferencesBuffer != nil && len(e.currentReferencesBuffer.References) > 0 {
-					navText = fmt.Sprintf(" @%s %d/%d ", e.currentReferencesBuffer.SymbolName,
-						e.currentReferencesBuffer.CurrentIndex+1, len(e.currentReferencesBuffer.References))
-				}
+			if navContext == "references" {
+				refs := e.currentReferencesBuffer
+				navText = fmt.Sprintf(" @%s %d/%d ", refs.SymbolName, refs.CurrentIndex+1, len(refs.References))
 			} else if navContext == "diagnostics" {
 				if cur, total, ok := e.getDiagnosticsProgress(); ok {
 					navText = fmt.Sprintf(" diagnostics %d/%d ", cur, total)

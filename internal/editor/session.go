@@ -32,6 +32,11 @@ type sessionTerminal struct {
 	State    TerminalSessionState
 	Emulator *TerminalEmulator
 }
+type sessionReferencesDialog struct {
+	CodeFocus                     bool
+	CursorLine, CursorX, ViewLine int
+}
+
 type editorSession struct {
 	Version                                    int
 	Config                                     *config.Config
@@ -47,8 +52,10 @@ type editorSession struct {
 	SearchPattern                              string
 	SearchDirection                            bool
 	Navigation                                 []NavigationEntry
+	ReferenceJumps                             map[int]*ReferencesBuffer
 	Trail                                      *navigationTrail
 	References                                 map[string]*ReferencesBuffer
+	ReferenceDialog                            *sessionReferencesDialog
 	CurrentReferences, LastActiveSpecialBuffer string
 	LSPStatus                                  map[string]string
 	Terminals                                  map[string]sessionTerminal
@@ -70,7 +77,7 @@ func (e *Editor) SessionState() ([]byte, error) {
 		BufferOrder: e.bufferOrder, ActiveWindow: e.activeWindow, LastWindow: e.lastWindow,
 		WorkingDirectory: e.workingDirectory, DirCache: e.dirCache, VirtualCursors: make(map[int][]VirtualCursor),
 		Registers: e.registers, SearchPattern: e.searchPattern, SearchDirection: e.searchDirection,
-		Navigation: e.navHistory, Trail: e.trail, References: e.referencesBuffers, LastActiveSpecialBuffer: e.lastActiveSpecialBuffer,
+		Navigation: e.navHistory, Trail: e.trail, LastActiveSpecialBuffer: e.lastActiveSpecialBuffer,
 		LSPStatus: e.lspExtensionStatus, Terminals: make(map[string]sessionTerminal),
 		ShowContext: e.showContext, Fullscreen: e.windowFullscreen, ZenMode: e.zenMode, MinWindowWidth: e.minActiveWindowWidth,
 		LastChange: e.lastChange, LastCommand: e.lastCommand, LastSimpleCommand: e.lastSimpleCommand, LastCommandCount: e.lastCommandCount}
@@ -137,8 +144,30 @@ func (e *Editor) SessionState() ([]byte, error) {
 		s.Windows = append(s.Windows, sw)
 	}
 	s.PreviousBuffer = add(e.previousBuffer)
+	// Keep the existing navigation entry encoding readable across :reload.
+	for i, entry := range e.navHistory {
+		if entry.references != nil {
+			if s.ReferenceJumps == nil {
+				s.ReferenceJumps = make(map[int]*ReferencesBuffer)
+			}
+			s.ReferenceJumps[i] = entry.references
+		}
+	}
 	if e.currentReferencesBuffer != nil {
-		s.CurrentReferences = e.currentReferencesBuffer.BufferName
+		s.CurrentReferences = referencesName
+		s.References = map[string]*ReferencesBuffer{referencesName: e.currentReferencesBuffer}
+	}
+	if d, ok := e.renderingState.GetOverlay().(*referencesDialog); ok {
+		saved := sessionReferencesDialog{CursorLine: -1}
+		if d.restore != nil {
+			saved = *d.restore
+		} else if d.preview != nil && d.preview.screen != nil {
+			b := d.preview.CurrentBuffer()
+			saved.CursorLine, saved.CursorX = b.CursorIterator.LineNumber(), b.CursorX
+			saved.ViewLine = b.ViewIterator.LineNumber()
+		}
+		saved.CodeFocus = d.codeFocus
+		s.ReferenceDialog = &saved
 	}
 	for path, ts := range e.terminalSessions {
 		s.Terminals[path] = sessionTerminal{State: *ts, Emulator: ts.term}
@@ -224,6 +253,12 @@ func (e *Editor) RestoreSession(data []byte) error {
 			return fmt.Errorf("invalid virtual cursor buffer")
 		}
 	}
+	if s.ReferenceDialog != nil {
+		refs := s.References[s.CurrentReferences]
+		if refs == nil || refs.CurrentIndex < 0 || refs.CurrentIndex >= len(refs.References) {
+			return fmt.Errorf("invalid references dialog selection")
+		}
+	}
 	// Install after validation, so a rejected snapshot never partly replaces state.
 	e.config, e.buffers, e.bufferOrder, e.windows = s.Config, registry, s.BufferOrder, windows
 	e.activeWindow, e.lastWindow, e.previousBuffer = s.ActiveWindow, s.LastWindow, buffers[s.PreviousBuffer]
@@ -234,9 +269,12 @@ func (e *Editor) RestoreSession(data []byte) error {
 	}
 	e.virtualCursors = e.virtualCursorsByBuffer[e.CurrentBuffer()]
 	e.registers, e.searchPattern, e.searchDirection = s.Registers, s.SearchPattern, s.SearchDirection
-	e.navHistory, e.referencesBuffers, e.lastActiveSpecialBuffer = s.Navigation, s.References, s.LastActiveSpecialBuffer
+	e.navHistory, e.lastActiveSpecialBuffer = s.Navigation, s.LastActiveSpecialBuffer
+	for i := range e.navHistory {
+		e.navHistory[i].references = s.ReferenceJumps[i]
+	}
 	e.trail = s.Trail
-	e.currentReferencesBuffer = e.referencesBuffers[s.CurrentReferences]
+	e.currentReferencesBuffer = s.References[s.CurrentReferences]
 	e.lspExtensionStatus = s.LSPStatus
 	e.terminalSessions = make(map[string]*TerminalSessionState)
 	for path, saved := range s.Terminals {
@@ -288,6 +326,13 @@ func (e *Editor) RestoreSession(data []byte) error {
 	}
 	e.recomputeWindowsLayout()
 	e.updateSearchMatches()
+	if saved := s.ReferenceDialog; saved != nil {
+		d := e.showReferences(e.currentReferencesBuffer)
+		d.codeFocus = saved.CodeFocus
+		if saved.CursorLine >= 0 {
+			d.restore = saved
+		}
+	}
 	e.startRestoredResources = true
 	return nil
 }
