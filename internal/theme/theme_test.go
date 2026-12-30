@@ -1,8 +1,34 @@
 package theme
 
 import (
+	"math"
 	"testing"
+	"veda/internal/ui"
 )
+
+func TestHighlightedFunctionContrast(t *testing.T) {
+	for _, name := range GetThemeNames() {
+		theme := GetThemeByName(name)
+		style := ApplyBackgroundStyle(theme.GetStyle(theme.SyntaxFunction), theme.GetStyle(theme.SearchHighlight))
+		fg, bg := relativeLuminance(style.Fg), relativeLuminance(style.Bg)
+		ratio := (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
+		if ratio < 4.5 {
+			t.Errorf("%s highlighted function contrast is %.2f:1, want at least 4.5:1", name, ratio)
+		}
+	}
+}
+
+func relativeLuminance(color ui.Color) float64 {
+	linear := func(channel int32) float64 {
+		v := float64(channel) / 255
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	r, g, b := color.RGB()
+	return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
+}
 
 func TestGetThemeNames(t *testing.T) {
 	names := GetThemeNames()

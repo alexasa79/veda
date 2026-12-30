@@ -609,9 +609,10 @@ func NewDraculaTheme() *Theme {
 		},
 
 		SearchHighlight: StyleDef{
-			Foreground: "#282a36",
-			Background: "#ffb86c",
+			Foreground: "#f8f8f2",
+			Background: "#794d23",
 		},
+		SearchIndicatorFg: "#ffb86c",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#f8f8f2",
@@ -962,9 +963,10 @@ func NewNordTheme() *Theme {
 		},
 
 		SearchHighlight: StyleDef{
-			Foreground: "#2e3440",
-			Background: "#d08770",
+			Foreground: "#eceff4",
+			Background: "#693323",
 		},
+		SearchIndicatorFg: "#d08770",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#eceff4",
@@ -1315,9 +1317,10 @@ func NewOneDarkTheme() *Theme {
 		},
 
 		SearchHighlight: StyleDef{
-			Foreground: "#282c34",
-			Background: "#d19a66",
+			Foreground: "#abb2bf",
+			Background: "#5c3008",
 		},
+		SearchIndicatorFg: "#d19a66",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#abb2bf",
@@ -2026,9 +2029,10 @@ func NewKodaTheme() *Theme {
 		},
 
 		SearchHighlight: StyleDef{
-			Foreground: "#101010",
-			Background: "#d9ba73",
+			Foreground: "#b0b0b0",
+			Background: "#514219",
 		},
+		SearchIndicatorFg: "#d9ba73",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#ffffff",
@@ -2385,8 +2389,9 @@ func NewTokyoNightTheme() *Theme {
 
 		SearchHighlight: StyleDef{
 			Foreground: "#c0caf5",
-			Background: "#3d59a1",
+			Background: "#163080",
 		},
+		SearchIndicatorFg: "#3d59a1",
 
 		FlashHighlight: StyleDef{
 			Foreground: "#c0caf5",
