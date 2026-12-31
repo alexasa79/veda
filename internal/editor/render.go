@@ -255,55 +255,44 @@ func (e *Editor) drawGutterGitIndicator(wl WrappedLine, lineNum, digitsWidth, li
 
 	// Git and the displayed diff can align repeated lines differently.
 	// Match change markers to the displayed diff, keeping Git's staged state.
-	if diffLines := e.CurrentBuffer().DiffHints; wl.LogicalLineNum >= 0 && wl.LogicalLineNum < len(diffLines) {
-		dl := diffLines[wl.LogicalLineNum]
-		isAdded = !dl.IsFillerLine && dl.LineType == buffer.DiffLineAdded
-		isModified = !dl.IsFillerLine && dl.LineType == buffer.DiffLineModified
-		isDeleted = !dl.IsFillerLine && dl.LineType == buffer.DiffLineDeleted
+	kind := buffer.DiffLineContext
+	if lines := e.CurrentBuffer().DiffHints; wl.LogicalLineNum >= 0 && wl.LogicalLineNum < len(lines) {
+		if line := lines[wl.LogicalLineNum]; !line.IsFillerLine {
+			kind = line.LineType
+		}
+	} else if isAdded {
+		kind = buffer.DiffLineAdded
+	} else if isModified {
+		kind = buffer.DiffLineModified
+	} else if isDeleted {
+		kind = buffer.DiffLineDeleted
 	}
+	e.drawGitMarkers(digitsWidth, screenY, lineNumberWidth, kind, isStaged, lineNumberStyle.Bg)
+}
 
-	// Left indicator: added/modified/deleted (any change vs HEAD)
-	// Right indicator: staged (in index). Draw both if applicable.
-	_, lnBg, _ := lineNumberStyle.Decompose()
-
-	// Draw left indicator when added/modified/deleted
-	if isAdded || isModified || isDeleted {
-		leftX := digitsWidth
-		if leftX < lineNumberWidth {
-			var lch rune
-			lstyle := lineNumberStyle
-			if isAdded {
-				lch = '+'
-				lstyle = e.config.Theme.GetStyle(e.config.Theme.GitAdded).Background(lnBg)
-			} else if isModified {
-				lch = '≋'
-				lstyle = e.config.Theme.GetStyle(e.config.Theme.GitModified).Background(lnBg)
-			} else { // deleted
-				lch = '−' // U+2212 minus sign
-				lstyle = e.config.Theme.GetStyle(e.config.Theme.GitDeleted).Background(lnBg)
-			}
-			lstyle.Attrs |= ui.AttrBold
-			e.screen.SetContent(leftX, screenY, lch, nil, lstyle)
+func (e *Editor) drawGitMarkers(x, y, width int, kind buffer.DiffLineType, staged bool, bg ui.Color) {
+	t := e.config.Theme
+	var sign rune
+	def := t.GitDeleted
+	switch kind {
+	case buffer.DiffLineAdded:
+		sign, def = '+', t.GitAdded
+	case buffer.DiffLineModified:
+		sign, def = '≋', t.GitModified
+	case buffer.DiffLineDeleted:
+		sign = '−'
+	default:
+		if !staged {
+			return
 		}
 	}
-
-	// Draw right indicator when staged
-	if isStaged {
-		rightX := digitsWidth + 2
-		if rightX < lineNumberWidth {
-			rstyle := lineNumberStyle
-			// Use GitAdded or GitModified style foreground depending on what type;
-			// both are fine for visibility in staged context; prefer Modified for merges
-			if isAdded {
-				rstyle = e.config.Theme.GetStyle(e.config.Theme.GitAdded).Background(lnBg)
-			} else if isModified {
-				rstyle = e.config.Theme.GetStyle(e.config.Theme.GitModified).Background(lnBg)
-			} else {
-				rstyle = e.config.Theme.GetStyle(e.config.Theme.GitDeleted).Background(lnBg)
-			}
-			rstyle.Attrs |= ui.AttrBold
-			e.screen.SetContent(rightX, screenY, '✓', nil, rstyle)
-		}
+	style := t.GetStyle(def).Background(bg)
+	style.Attrs |= ui.AttrBold
+	if sign != 0 && x < width {
+		e.screen.SetContent(x, y, sign, nil, style)
+	}
+	if staged && x+2 < width {
+		e.screen.SetContent(x+2, y, '✓', nil, style)
 	}
 }
 
@@ -1421,7 +1410,7 @@ func (e *Editor) renderPane() {
 		}
 		_ = e.perfTracker.ReportSince("drawEditor.fillLineBg", lineBgFill)
 
-		// Unified previews show just the source line number.
+		// Unified previews reserve one cell after the source line number.
 		if e.unifiedDiff != nil {
 			e.drawUnifiedGutter(wl, screenY)
 		} else if wl.IsFirstLine {

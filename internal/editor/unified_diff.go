@@ -73,9 +73,11 @@ func (e *Editor) drawUnifiedGutter(wl WrappedLine, y int) {
 	if line.LineType == buffer.DiffLineDeleted {
 		number = line.LeftLine + 1
 	}
-	for x, ch := range fmt.Sprintf("%*d", b.LineNumberWidth-1, number) {
+	digits := b.LineNumberWidth - 1
+	for x, ch := range fmt.Sprintf("%*d", digits, number) {
 		e.screen.SetContent(x, y, ch, nil, style)
 	}
+	e.drawGitMarkers(digits, y, b.LineNumberWidth, line.LineType, false, style.Bg)
 }
 
 type projectJump struct {

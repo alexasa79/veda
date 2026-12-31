@@ -159,8 +159,8 @@ changed diff backgrounds take precedence.
   Press `Ctrl+R` to refresh the list.
 - `Tab` switches between the list and preview. Use `gn` and `gp` to move
   between changes and `f<char>` to find a character on the current line.
-  Removed lines show their original numbers and added lines show their
-  working file numbers.
+  The gutter shows `−` beside the original line number for removals and
+  `+` beside the working file line number for additions.
 - From either pane, `Enter` opens the side-by-side diff and `s c` opens the
   editable file at the selected line. Use `g,` to return to the list.
   Outside the dialog, `s c` toggles between the file and its diff.

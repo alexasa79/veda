@@ -22,9 +22,17 @@ func TestUnifiedDiffGutter(t *testing.T) {
 	if got := d.preview.CurrentBuffer().LineNumberWidth; got != 2 {
 		t.Fatalf("gutter width %d", got)
 	}
-	for i, want := range []string{"1 package p", "2 var old = 1", "3 var previous = 2", "2 var current = 3", "3 // unchanged"} {
+	for i, want := range []string{"1 package p", "2−var old = 1", "3−var previous = 2", "2+var current = 3", "3 // unchanged"} {
 		if got := te.mockScreen.GetLine(i); !strings.HasPrefix(got, want) {
 			t.Errorf("row %d: %q, want %q", i, got, want)
+		}
+	}
+	theme := te.config.Theme
+	for row, fg := range map[int]ui.Color{1: theme.GetStyle(theme.GitDeleted).Fg, 3: theme.GetStyle(theme.GitAdded).Fg} {
+		_, number := te.mockScreen.GetCell(0, row)
+		_, sign := te.mockScreen.GetCell(1, row)
+		if sign.Fg != fg || sign.Bg != number.Bg || sign.Attrs&ui.AttrBold == 0 {
+			t.Errorf("wrong change marker style on row %d: %v", row, sign)
 		}
 	}
 	_, old := te.mockScreen.GetCell(2, 1)
@@ -42,6 +50,26 @@ func TestUnifiedDiffGutter(t *testing.T) {
 	te.mockScreen.Show()
 	if !strings.HasPrefix(te.mockScreen.GetLine(2), "  ") {
 		t.Fatalf("wrapped row repeated the gutter: %q", te.mockScreen.GetLine(2))
+	}
+}
+
+func TestUnifiedDiffThreeDigitGutter(t *testing.T) {
+	te := NewTestEditor(100, 24)
+	t.Cleanup(te.Close)
+	prefix := strings.Repeat("same\n", 199)
+	d := &projectChangesDialog{}
+	d.editor, d.path = te.Editor, "example.txt"
+	d.setUnifiedDiff(te.computeDiffViaProxy(prefix+"old", prefix+"new"))
+	d.drawCode(0, 0, 60, 14)
+	te.mockScreen.Show()
+	if width := d.preview.CurrentBuffer().LineNumberWidth; width != 4 {
+		t.Fatalf("gutter width %d, want 4", width)
+	}
+	row, _ := d.preview.GetCursorVisualPosition()
+	for i, want := range []string{"199 same", "200−old", "200+new"} {
+		if got := te.mockScreen.GetLine(row - 1 + i); !strings.HasPrefix(got, want) {
+			t.Errorf("got %q, want prefix %q", got, want)
+		}
 	}
 }
 
