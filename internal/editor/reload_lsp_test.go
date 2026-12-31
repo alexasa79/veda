@@ -17,14 +17,19 @@ func TestReloadFileUpdatesLSPDefinition(t *testing.T) {
 	if _, err := exec.LookPath("clangd"); err != nil {
 		t.Skip("clangd not found")
 	}
-	dir, err := filepath.Abs("../../artifacts/lsp_reload_reproduction")
+	dir, err := os.MkdirTemp("../../artifacts", "lsp-reload-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("clean up reload test directory: %v", err)
+		}
+	})
+	path, err := filepath.Abs(filepath.Join(dir, "main.c"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "main.c")
 	original := "int existing(void) { return 1; }\n\nint main(void) { return existing(); }\n"
 	modified := original + "\nint added(void) { return 2; }\n\nint caller(void) { return added(); }\n"
 	write := func(content string) {
