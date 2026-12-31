@@ -133,6 +133,9 @@ window), `g r` find references, `g e` diagnostics, `g s` signature help,
 `s d`/`s w` document/project symbols, `g ,` to jump back, `Ctrl+Space` for
 completion in insert mode.
 
+In the references list, press `Enter` or `Right` to focus the preview.
+Press `Enter` in the preview to jump to the selected reference.
+
 Servers used: `gopls` (Go), `clangd` (C/C++), `pylsp` (Python),
 `typescript-language-server` (JS/TS), `bash-language-server` (Bash). Install
 whichever you need; Veda tells you if one is missing.
@@ -157,13 +160,13 @@ changed diff backgrounds take precedence.
   groups within the selected file. Both counters advance with `gn`
   and wrap within the current file. A check mark indicates staged changes.
   Press `Ctrl+R` to refresh the list.
-- `Right` focuses the preview from the list. `Tab` switches panes.
+- `Enter` or `Right` focuses the preview from the list. `Tab` switches panes.
   Use `gn` and `gp` to move between changes and `f<char>` to find a
   character on the current line.
   The gutter shows `−` beside the original line number for removals and
   `+` beside the working file line number for additions.
-- From either pane, `Enter` opens the side-by-side diff and `s c` opens the
-  editable file at the selected line. Use `g,` to return to the list.
+- From the preview, `Enter` opens the side-by-side diff. From either pane,
+  `s c` opens the editable file at the selected line. Use `g,` to return to the list.
   Outside the dialog, `s c` toggles between the file and its diff.
 
 ## Remote editing

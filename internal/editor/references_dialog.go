@@ -16,7 +16,7 @@ func (e *Editor) showReferences(refs *ReferencesBuffer) *referencesDialog {
 	e.currentReferencesBuffer = refs
 	e.lastActiveSpecialBuffer = referencesName
 	d := &referencesDialog{refs: refs}
-	d.help = " →/Tab code   Enter jump   q/Esc close "
+	d.help = " Enter/→/Tab preview   q/Esc close "
 	d.codeHelp = " Tab/q/Esc list   Enter jump "
 	d.open(d, e, referenceLabels(refs), &refs.CurrentIndex, &refs.FirstVisible)
 	return d

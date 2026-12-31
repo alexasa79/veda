@@ -105,7 +105,7 @@ func projectFileSummary(c proxy.ProjectChange) projectFile {
 func (e *Editor) openChangesDialog(list *projectChanges, position *previewPosition) *projectChangesDialog {
 	e.projectChanges, e.lastActiveSpecialBuffer = list, projectChangesName
 	d := &projectChangesDialog{changes: list}
-	d.help = " Enter diff   sc file   →/Tab preview   Ctrl+R refresh   q close "
+	d.help = " Enter/→/Tab preview   sc file   Ctrl+R refresh   q close "
 	d.codeHelp = " Enter diff   sc file   gn/gp change   f find   Tab list "
 	labels := make([]string, len(list.Files))
 	for i, f := range list.Files {
@@ -275,7 +275,7 @@ func (d *projectChangesDialog) handleKey(ev *events.KeyEvent) (bool, string) {
 		_ = d.editor.showProjectChanges(nil)
 		return false, ""
 	}
-	if ev.Key == events.KeyEnter {
+	if d.codeFocus && ev.Key == events.KeyEnter {
 		d.pending = 0
 		return d.openSelection("jump")
 	}

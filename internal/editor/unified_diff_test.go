@@ -127,6 +127,10 @@ func TestProjectChangesFastSelection(t *testing.T) {
 		t.Fatalf("list should fit basenames, got %v width %d", d.labels, d.listWidth)
 	}
 	te.TypeKeys("\n")
+	if !d.codeFocus || d.afterLoad != "" || te.renderingState.GetOverlay() != d {
+		t.Fatal("Enter from the list should focus the loading preview without opening a diff")
+	}
+	te.TypeKeys("\n")
 	te.WaitForAsyncOperations()
 	if te.renderingState.IsOverlayActive() || te.CurrentBuffer().FilePath != list.Files[2].Path+"@current" {
 		t.Fatalf("Enter should follow final selection, got %s", te.CurrentBuffer().FilePath)

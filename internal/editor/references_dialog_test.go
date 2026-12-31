@@ -291,11 +291,16 @@ func TestReferencesDialogRelativePath(t *testing.T) {
 
 func TestReferencesDialogBack(t *testing.T) {
 	for _, focusCode := range []bool{false, true} {
-		te, _ := openTestReferences(t)
+		te, dialog := openTestReferences(t)
 		source := te.CurrentBuffer()
 		if focusCode {
 			te.PressKey(events.KeyTab, 0)
 			te.PressKey(events.KeyDown, 0)
+		} else {
+			te.PressKey(events.KeyEnter, 0)
+			if !dialog.codeFocus || te.renderingState.GetOverlay() != dialog || te.CurrentBuffer() != source || len(te.navHistory) != 0 {
+				t.Fatal("Enter from the list should focus the preview without jumping")
+			}
 		}
 		te.PressKey(events.KeyEnter, 0)
 		AssertCursorAt(t, te, 1, 22)
@@ -329,7 +334,7 @@ func TestReferencesDialogBack(t *testing.T) {
 
 func TestReferencesDialogReload(t *testing.T) {
 	te, _ := openTestReferences(t)
-	te.PressKey(events.KeyEnter, 0)
+	te.TypeKeys("\n\n")
 	te.TypeKeys("gn")
 	r := roundTripSession(t, te.Editor)
 	r.goBack(nil)
@@ -403,7 +408,7 @@ func TestReferencesDialogUnopenedFile(t *testing.T) {
 
 func TestReferencesDialogNestedLists(t *testing.T) {
 	te, outer := openTestReferences(t)
-	te.PressKey(events.KeyEnter, 0)
+	te.TypeKeys("\n\n")
 	inner := &ReferencesBuffer{SourceFile: te.CurrentBuffer().FilePath, SymbolName: "bar"}
 	for line := 2; line <= 40; line++ {
 		inner.References = append(inner.References, referenceAt(inner.SourceFile, line, 1))
@@ -414,7 +419,7 @@ func TestReferencesDialogNestedLists(t *testing.T) {
 	if inner.FirstVisible == 0 || inner.CurrentIndex != 15 {
 		t.Fatalf("failed to page the list: top=%d index=%d", inner.FirstVisible, inner.CurrentIndex)
 	}
-	te.PressKey(events.KeyEnter, 0)
+	te.TypeKeys("\n\n")
 	te.TypeKeys("g,")
 	te.render()
 	reopened := te.renderingState.GetOverlay().(*referencesDialog)
@@ -448,7 +453,7 @@ func TestReferencesDialogRemoteAndRelativePaths(t *testing.T) {
 	if te.renderingState.GetOverlay().(*referencesDialog).preview == nil {
 		t.Fatal("relative path should reuse open content immediately")
 	}
-	te.PressKey(events.KeyEnter, 0)
+	te.TypeKeys("\n\n")
 	if te.CurrentBuffer() != source {
 		t.Fatal("relative path opened a duplicate buffer")
 	}

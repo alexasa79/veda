@@ -107,7 +107,7 @@ func TestProjectChangesDeletedFileReadOnly(t *testing.T) {
 	if te.renderingState.GetOverlay() != d || !strings.Contains(msg, "deleted") {
 		t.Fatalf("expected deleted file notification, got %q", msg)
 	}
-	te.TypeKeys("\n")
+	te.TypeKeys("\n\n")
 	if !te.readOnlyDiff() || te.CurrentBuffer().CursorIterator.Line() != "removed" {
 		t.Fatal("expected read-only diff at deletion")
 	}

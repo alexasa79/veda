@@ -55,6 +55,10 @@ func TestProjectChangesListsUntrackedAddedFile(t *testing.T) {
 		t.Fatalf("missing new file preview: %s", d.message)
 	}
 	te.TypeKeys("\n")
+	if !d.codeFocus || te.renderingState.GetOverlay() != d {
+		t.Fatal("Enter from the list should focus the preview")
+	}
+	te.TypeKeys("\n")
 	if !te.isDiffViewActive() || te.CurrentBuffer().RealPath != d.path {
 		t.Fatal("Enter didn't open added file diff")
 	}

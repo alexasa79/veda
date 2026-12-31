@@ -54,7 +54,7 @@ func TestProjectChangesListsStagedAddedFile(t *testing.T) {
 	if d.preview == nil || len(d.preview.CurrentBuffer().DiffHints) != 120 {
 		t.Fatalf("missing new file preview: %s", d.message)
 	}
-	te.TypeKeys("\n")
+	te.TypeKeys("\n\n")
 	if !te.isDiffViewActive() || te.CurrentBuffer().RealPath != d.path {
 		t.Fatal("Enter didn't open added file diff")
 	}

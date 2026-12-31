@@ -231,7 +231,10 @@ func (d *previewDialog) handleKey(ev *events.KeyEvent) (bool, string) {
 	}
 	switch ev.Key {
 	case events.KeyEnter:
-		return true, "jump"
+		if d.codeFocus {
+			return true, "jump"
+		}
+		fallthrough
 	case events.KeyTab, events.KeyBacktab:
 		if len(d.labels) > 0 {
 			d.codeFocus = !d.codeFocus
