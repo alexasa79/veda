@@ -61,7 +61,7 @@ func TestSessionPreservesBuffersHistoryAndCaches(t *testing.T) {
 	b.CursorX = 2
 	e.virtualCursors = []VirtualCursor{{X: 1, Y: 1}}
 	e.registers = map[rune]string{'d': "deleted text"}
-	e.dirCache["host:/project"] = []proxy.FileInfo{{Path: "host:/project/main.go"}}
+	e.dirCache["host:/project"] = proxy.DirectoryListing{Root: "host:/project", Paths: []string{"main.go"}}
 	e.workingDirectory = "host:/project"
 	e.searchPattern = "second"
 	e.commandLine.AddToHistory(":w")
@@ -93,7 +93,7 @@ func TestSessionPreservesBuffersHistoryAndCaches(t *testing.T) {
 	if len(r.windows[0].Buffers) != 2 || r.buffers["other"].Rope.String() != "hidden unsaved" {
 		t.Fatal("inactive buffer lost")
 	}
-	if len(r.virtualCursors) != 1 || r.registers['d'] != "deleted text" || len(r.dirCache["host:/project"]) != 1 || r.workingDirectory != "host:/project" {
+	if len(r.virtualCursors) != 1 || r.registers['d'] != "deleted text" || len(r.dirCache["host:/project"].Paths) != 1 || r.workingDirectory != "host:/project" {
 		t.Fatal("session data lost")
 	}
 	if r.navHistory[0].cursorLineNumber != 1 || r.searchPattern != "second" {

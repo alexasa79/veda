@@ -37,19 +37,16 @@ const (
 // - Top section: multi-line text area
 // - Bottom section: single-line text area using LineEditor
 type FuzzyListWidget struct {
-	x, y           int                  // Position on screen
-	width, height  int                  // Total dimensions
-	topLines       []string             // Content of the top section (filtered, decorated)
-	allLines       []string             // All content (unfiltered, decorated)
-	rawLines       []string             // Original undecorated lines
-	topIndices     []int                // Indices mapping filtered lines to raw lines
-	iconInfos      []utils.FileIconInfo // Icon info for each line (for file icon mode)
-	bottomEditor   *LineEditor          // Line editor for the bottom section
-	theme          *theme.Theme         // Theme for styling
-	topScroll      int                  // Vertical scroll offset for top section
-	selectedIndex  int                  // Currently selected line index
-	title          string               // Title to display in the top border
-	decorationMode DecorationMode       // How to decorate items
+	x, y           int            // Position on screen
+	width, height  int            // Total dimensions
+	topLines       []string       // Filtered lines without decorations
+	rawLines       []string       // Original undecorated lines
+	bottomEditor   *LineEditor    // Line editor for the bottom section
+	theme          *theme.Theme   // Theme for styling
+	topScroll      int            // Vertical scroll offset for top section
+	selectedIndex  int            // Currently selected line index
+	title          string         // Title to display in the top border
+	decorationMode DecorationMode // How to decorate items
 }
 
 // NewFuzzyListWidget creates a new fuzzy list widget
@@ -66,10 +63,7 @@ func NewFuzzyListWidget(x, y, width, height int, theme *theme.Theme) *FuzzyListW
 		width:          width,
 		height:         height,
 		topLines:       []string{},
-		allLines:       []string{},
 		rawLines:       []string{},
-		topIndices:     []int{},
-		iconInfos:      []utils.FileIconInfo{},
 		bottomEditor:   bottomEditor,
 		theme:          theme,
 		topScroll:      0,
@@ -128,58 +122,32 @@ func (flw *FuzzyListWidget) SetTitle(title string) {
 // SetDecorationMode sets how items should be decorated
 func (flw *FuzzyListWidget) SetDecorationMode(mode DecorationMode) {
 	flw.decorationMode = mode
-	// Re-apply decorations if we have content
-	if len(flw.rawLines) > 0 {
-		flw.applyDecorations()
-	}
 }
 
-// applyDecorations applies the current decoration mode to raw lines
-func (flw *FuzzyListWidget) applyDecorations() {
-	flw.allLines = make([]string, len(flw.rawLines))
-	flw.iconInfos = make([]utils.FileIconInfo, len(flw.rawLines))
-
-	for i, line := range flw.rawLines {
-		decorated := line
-
-		switch flw.decorationMode {
-		case DecorationFileIcon:
-			// Extract filename from path for icon determination
-			parts := strings.Split(line, "/")
-			filename := parts[len(parts)-1]
-			// Assume files for now, could be enhanced to detect directories
-			iconInfo := utils.GetFileIconInfo(filename, "file")
-			flw.iconInfos[i] = iconInfo
-			decorated = iconInfo.Icon + " " + line
-
-		case DecorationSymbol:
-			// Don't add any decoration - symbols already have icons from the caller
-			decorated = line
-
-		case DecorationNone:
-			// Keep as-is
-		}
-
-		flw.allLines[i] = decorated
+// Decorate only the visible rows. A file picker can contain millions of paths.
+func (flw *FuzzyListWidget) displayLine(line string) (string, utils.FileIconInfo) {
+	if flw.decorationMode != DecorationFileIcon {
+		return line, utils.FileIconInfo{}
 	}
+	icon := utils.GetFileIconInfo(line[strings.LastIndexByte(line, '/')+1:], "file")
+	return icon.Icon + " " + line, icon
+}
 
-	// Re-apply filter with new decorations
+func (flw *FuzzyListWidget) SetContent(lines []string) {
+	flw.rawLines = append([]string(nil), lines...)
 	flw.ApplyFilter()
 }
 
-// SetContent sets the content of the top section
-func (flw *FuzzyListWidget) SetContent(lines []string) {
-	flw.rawLines = make([]string, len(lines))
-	copy(flw.rawLines, lines)
-	flw.applyDecorations()
-	flw.topScroll = 0
-	flw.selectedIndex = 0
+// SetMatches accepts an already filtered, growing list without moving the selection.
+func (flw *FuzzyListWidget) SetMatches(lines []string) {
+	flw.topLines = lines
 }
 
-// GetContent returns the content of the top section
 func (flw *FuzzyListWidget) GetContent() []string {
 	result := make([]string, len(flw.topLines))
-	copy(result, flw.topLines)
+	for i, line := range flw.topLines {
+		result[i], _ = flw.displayLine(line)
+	}
 	return result
 }
 
@@ -242,7 +210,7 @@ func (flw *FuzzyListWidget) drawTopSection(screen Screen) {
 		}
 
 		if lineIndex < len(flw.topLines) {
-			line := flw.topLines[lineIndex]
+			line, iconInfo := flw.displayLine(flw.topLines[lineIndex])
 			// Convert to runes to handle multi-byte characters correctly
 			runes := []rune(line)
 			if len(runes) > contentWidth {
@@ -270,26 +238,15 @@ func (flw *FuzzyListWidget) drawTopSection(screen Screen) {
 					}
 				}
 			} else if flw.decorationMode == DecorationFileIcon && len(runes) > 0 {
-				// Get the icon info for this line
-				if rawIndex := flw.topIndices[lineIndex]; rawIndex < len(flw.iconInfos) {
-					iconInfo := flw.iconInfos[rawIndex]
-					if len(iconInfo.Icon) > 0 {
-						// Render the file icon with color
-						iconStyle := style
-						if lineIndex != flw.selectedIndex {
-							// Only apply color if not selected (selection color takes precedence)
-							iconStyle = flw.theme.GetStyleWithFg(style, iconInfo.Color)
-						}
-						iconRunes := []rune(iconInfo.Icon)
-						if len(iconRunes) > 0 {
-							screen.SetContent(flw.x+1, row, iconRunes[0], nil, iconStyle)
-							iconLen = 1
-
-							// Skip space after icon if present
-							if len(runes) > 1 && runes[1] == ' ' {
-								iconLen = 2
-							}
-						}
+				if iconInfo.Icon != "" {
+					iconStyle := style
+					if lineIndex != flw.selectedIndex {
+						iconStyle = flw.theme.GetStyleWithFg(style, iconInfo.Color)
+					}
+					screen.SetContent(flw.x+1, row, runes[0], nil, iconStyle)
+					iconLen = 1
+					if len(runes) > 1 && runes[1] == ' ' {
+						iconLen = 2
 					}
 				}
 			}
@@ -400,10 +357,7 @@ func (flw *FuzzyListWidget) ScrollTop(lines int) {
 // ClearTop clears the content of the top section
 func (flw *FuzzyListWidget) ClearTop() {
 	flw.topLines = []string{}
-	flw.allLines = []string{}
 	flw.rawLines = []string{}
-	flw.topIndices = []int{}
-	flw.iconInfos = []utils.FileIconInfo{}
 	flw.topScroll = 0
 	flw.selectedIndex = 0
 }
@@ -499,38 +453,14 @@ func (flw *FuzzyListWidget) SetSelectedIndex(index int) {
 
 // GetSelectedRawLine returns the raw (undecorated) line for the current selection
 func (flw *FuzzyListWidget) GetSelectedRawLine() string {
-	if flw.selectedIndex >= 0 && flw.selectedIndex < len(flw.topIndices) {
-		rawIndex := flw.topIndices[flw.selectedIndex]
-		if rawIndex >= 0 && rawIndex < len(flw.rawLines) {
-			return flw.rawLines[rawIndex]
-		}
+	if flw.selectedIndex >= 0 && flw.selectedIndex < len(flw.topLines) {
+		return flw.topLines[flw.selectedIndex]
 	}
 	return ""
 }
 
-// ApplyFilter filters the content based on the search text
 func (flw *FuzzyListWidget) ApplyFilter() {
-	searchText := flw.bottomEditor.GetText()
-
-	// Clear the filtered lists
-	flw.topLines = []string{}
-	flw.topIndices = []int{}
-
-	// Filter using raw (undecorated) lines to avoid decoration artifacts affecting matching
-	for i := range flw.allLines {
-		raw := ""
-		if i < len(flw.rawLines) {
-			raw = flw.rawLines[i]
-		} else {
-			raw = flw.allLines[i]
-		}
-		if fuzzysearch.Match(raw, searchText) {
-			flw.topLines = append(flw.topLines, flw.allLines[i])
-			flw.topIndices = append(flw.topIndices, i)
-		}
-	}
-
-	// Reset scroll and selection
+	flw.topLines = fuzzysearch.Filter(flw.rawLines, flw.bottomEditor.GetText())
 	flw.topScroll = 0
 	flw.selectedIndex = 0
 }
@@ -630,12 +560,7 @@ func (flw *FuzzyListWidget) ShowWithCallbacks(screen Screen, backgroundRender fu
 			case events.KeyPgDn:
 				flw.MoveSelectionPageDown()
 			case events.KeyEnter:
-				// Return the raw (undecorated) selected item
-				if flw.selectedIndex >= 0 && flw.selectedIndex < len(flw.topIndices) {
-					rawIndex := flw.topIndices[flw.selectedIndex]
-					return flw.rawLines[rawIndex]
-				}
-				return ""
+				return flw.GetSelectedRawLine()
 			case events.KeyEscape:
 				return ""
 			case events.KeyRune:

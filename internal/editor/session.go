@@ -14,7 +14,7 @@ import (
 
 // Bump for incompatible snapshot changes. A rejected snapshot leaves the old
 // worker alive, allowing the user to save before a full restart.
-const sessionVersion = 1
+const sessionVersion = 2
 
 type sessionView struct {
 	Kind                            string
@@ -46,7 +46,7 @@ type editorSession struct {
 	Windows                                    []sessionWindow
 	ActiveWindow, LastWindow, PreviousBuffer   int
 	WorkingDirectory                           string
-	DirCache                                   map[string][]proxy.FileInfo
+	DirCache                                   map[string]proxy.DirectoryListing
 	VirtualCursors                             map[int][]VirtualCursor
 	Registers                                  map[rune]string
 	SearchPattern                              string

@@ -260,8 +260,10 @@ type Editor struct {
 	// When true, the next line-wise paste should not auto-rebase indentation
 	skipAutoIndentForNextPaste bool
 
-	// Remote directory cache: maps normalized working directory to file list
-	dirCache map[string][]proxy.FileInfo
+	// Only completed directory scans belong in the session cache.
+	dirCache    map[string]proxy.DirectoryListing
+	fileScan    *fileScan
+	scanPending bool
 
 	// Windows management
 	windows      []*Window // When empty, single-window mode using e.CurrentBuffer()
@@ -376,7 +378,7 @@ func NewWithScreen(screen Screen) (*Editor, error) {
 		lastRewrapChar:           -1,
 		lastRewrapIndex:          0,
 		inPasteMode:              false,
-		dirCache:                 make(map[string][]proxy.FileInfo),
+		dirCache:                 make(map[string]proxy.DirectoryListing),
 		windows:                  nil,
 		activeWindow:             0,
 		lastWindow:               0,
@@ -645,37 +647,18 @@ func (e *Editor) Run() {
 			// Got an async event
 		}
 
-		// Handle overlay events first
-		if e.renderingState.IsOverlayActive() && e.renderingState.GetOverlay() != nil {
+		// File discovery continues after the picker closes, even under other overlays.
+		if update, ok := ev.(*events.CustomEvent); ok && update.Type == "file-picker" {
+			e.handleEvent(update)
+			if _, visible := e.renderingState.GetOverlay().(*filePicker); !visible {
+				continue
+			}
+		} else if e.renderingState.IsOverlayActive() && e.renderingState.GetOverlay() != nil {
 			// Always check for content updates (even without events)
 			e.renderingState.GetOverlay().CheckContentUpdates()
 
 			if ev != nil {
 				done, result := e.renderingState.GetOverlay().HandleEvent(ev)
-				if result == "__REFRESH__" {
-					// Refresh current fuzzy list content from remote (bypass cache)
-					// We need to identify if the active overlay is the file list. If so, trigger refresh.
-					// Here we simply re-issue the directory listing request with useCache=false.
-					if overlay := e.renderingState.GetOverlay(); overlay != nil {
-						// Only handle refresh for FuzzyListOverlay
-						if fuzzyOverlay, ok := overlay.(*FuzzyListOverlay); ok {
-							// Create a new update channel and swap it in by creating a new overlay
-							contentUpdateChan := make(chan []string, 1)
-							// Kick off fresh request with current filter mode
-							_ = e.startFuzzyFileListRefreshFiltered(contentUpdateChan, fuzzyOverlay.filterMode)
-							// Replace overlay with a new one that uses the same widget and new channel
-							// Keep same widget instance so selection and text persist
-							newOverlay := NewFuzzyListOverlay(fuzzyOverlay.widget, fuzzyOverlay.onTextChanged, contentUpdateChan)
-							newOverlay.SetFilterMode(fuzzyOverlay.filterMode)
-							e.renderingState.SetOverlay(newOverlay)
-						}
-					}
-				} else if result == "__TAB__" {
-					// Handle tab key without completing overlay - just send the signal
-					if e.renderingState.overlayResult != nil {
-						e.renderingState.overlayResult <- result
-					}
-				}
 				if done {
 					e.renderingState.CompleteOverlay(result)
 					// Clear screen to remove overlay artifacts
@@ -1304,6 +1287,9 @@ func (e *Editor) handleEvent(ev events.Event) {
 			return
 		case "render":
 			e.render()
+			return
+		case "file-picker":
+			ev.Data.(func())()
 			return
 		case "apply":
 			if fn, ok := ev.Data.(func(*Editor)); ok {

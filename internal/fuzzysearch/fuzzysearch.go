@@ -7,17 +7,11 @@ import (
 // Match checks if a line matches the search criteria
 // The criteria is split by spaces and all words must be found in the line
 func Match(line string, criteria string) bool {
-	if criteria == "" {
-		return true
-	}
+	return matches(line, strings.Fields(strings.ToLower(criteria)))
+}
 
-	// Convert to lowercase for case-insensitive matching
+func matches(line string, words []string) bool {
 	lineLower := strings.ToLower(line)
-	criteriaLower := strings.ToLower(criteria)
-
-	// Split criteria into words
-	words := strings.Fields(criteriaLower)
-
 	// Check if all words are present in the line
 	for _, word := range words {
 		if !strings.Contains(lineLower, word) {
@@ -37,9 +31,10 @@ func Filter(lines []string, criteria string) []string {
 		return result
 	}
 
+	words := strings.Fields(strings.ToLower(criteria))
 	var filtered []string
 	for _, line := range lines {
-		if Match(line, criteria) {
+		if matches(line, words) {
 			filtered = append(filtered, line)
 		}
 	}

@@ -5,6 +5,7 @@ Communicates via stdin/stdout and can operate locally or remotely via SSH.
 """
 
 import json
+from collections import deque
 import sys
 import stat
 import pwd
@@ -31,7 +32,7 @@ import argparse
 from urllib.parse import urlparse, quote
 
 # Proxy version must match the Go client's ProxyVersion constant.
-PROXY_VERSION = "1.0.60"
+PROXY_VERSION = "1.0.62"
 
 # Set up logging directory
 from datetime import datetime
@@ -1401,14 +1402,154 @@ def log_proxy_method(func):
     
     return wrapper
 
+# Define supported file extensions for programming languages we can edit
+SUPPORTED_EXTENSIONS = {
+    # Python
+    '.py', '.pyw', '.pyi',
+    # Go
+    '.go', '.mod', '.sum',
+    # C/C++/Objective-C
+    '.c', '.h', '.m', '.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx', '.C', '.H',
+    # Shell scripts
+    '.sh', '.bash', '.zsh', '.fish', '.ksh', '.csh', '.tcsh',
+    # Makefiles and build files
+    '.mk', '.make',
+    # Common text formats and templates
+    '.txt', '.md', '.markdown', '.rst', '.yaml', '.yml', '.json', '.toml', '.ini', '.cfg', '.conf',
+    '.j2',  # Jinja2 templates
+    # Web files
+    '.html', '.htm', '.css', '.js', '.jsx', '.ts', '.tsx',
+    # LaTeX/TeX
+    '.tex', '.latex', '.sty', '.cls', '.dtx', '.ltx', '.bib', '.bbl', '.bst',
+    # Other programming languages (for future LSP support)
+    '.rs', '.java', '.rb', '.php', '.swift', '.kt', '.scala', '.clj',
+    # Configuration and documentation
+    '.xml', '.gitignore', '.dockerignore', '.env', '.properties',
+}
+
+# Also include files without extensions that are commonly editable
+SUPPORTED_FILENAMES = {
+    'Makefile', 'makefile', 'GNUmakefile', 'Dockerfile', 'docker-compose.yml',
+    'README', 'LICENSE', 'CHANGELOG', 'AUTHORS', 'CONTRIBUTORS',
+    '.bashrc', '.zshrc', '.vimrc', '.gitconfig', '.profile'
+}
+# Directories to skip for performance and relevance
+SKIP_DIRS = {
+    '.git', 'node_modules', '.cache', '.local', '.npm', '.cargo',
+    'target', 'dist', 'build', '__pycache__', '.venv', 'venv',
+    '.mypy_cache', '.pytest_cache', '.tox', 'coverage', '.coverage'
+}
+
+
+class DirectoryScan:
+    """One bounded page of work per request leaves the proxy free between pages."""
+
+    def __init__(self, path, filter_mode):
+        self.root = str(Path(path).expanduser().resolve())
+        self.token = uuid.uuid4().hex
+        self.supported = filter_mode == 'supported'
+        self.pending = deque()
+        self.preferred = deque()
+        self.priority = ''
+        self.directory = ''
+        self.entries = os.scandir(self.root)
+        self.paused = None
+
+    def close(self):
+        if self.entries is not None:
+            self.entries.close()
+        if self.paused:
+            self.paused[1].close()
+
+    def enqueue(self, directory):
+        name = directory.lower() + '/'
+        if self.priority and (name.startswith(self.priority) or self.priority.startswith(name)):
+            self.preferred.append(directory)
+        else:
+            self.pending.append(directory)
+
+    def page(self, priority):
+        deadline = time.monotonic() + 0.100
+        priority = priority.lower()
+        if priority != self.priority:
+            self.priority = priority
+            self.pending.extend(self.preferred)
+            self.preferred.clear()
+            for _ in range(len(self.pending)):
+                self.enqueue(self.pending.popleft())
+
+        # Let a newly requested subtree interrupt a very large directory.
+        # Keep at most one suspended iterator, even if the query changes often.
+        if (self.preferred and self.entries is not None and not self.paused
+                and not (self.directory.lower() + '/').startswith(self.priority)):
+            self.paused = (self.directory, self.entries)
+            self.entries = None
+
+        files = []
+        while len(files) < 16384 and time.monotonic() < deadline:
+            if self.entries is None:
+                if self.paused and not self.preferred:
+                    self.directory, self.entries = self.paused
+                    self.paused = None
+                    continue
+                queue = self.preferred or self.pending
+                if not queue:
+                    return {'files': files, 'cursor': ''}
+                self.directory = queue.popleft()
+                try:
+                    self.entries = os.scandir(os.path.join(self.root, self.directory))
+                except OSError as error:
+                    logger.warning("Cannot list %s: %s", self.directory, error)
+                    continue
+            try:
+                entry = next(self.entries, None)
+            except OSError as error:
+                if not self.directory:
+                    raise
+                logger.warning("Cannot read %s: %s", self.directory, error)
+                entry = None
+            if entry is None:
+                self.entries.close()
+                self.entries = None
+                if not self.directory and files and (self.pending or self.preferred):
+                    break  # Show root files before descending.
+                continue
+
+            name = entry.name
+            if name.startswith('.') and name != '.gitignore':
+                continue
+            relative = os.path.join(self.directory, name)
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if name not in SKIP_DIRS and not name.startswith('.'):
+                        self.enqueue(relative)
+                    continue
+                if not entry.is_file():
+                    continue
+            except OSError:
+                continue
+            if self.supported:
+                ext = os.path.splitext(name)[1].lower()
+                if ext and ext not in SUPPORTED_EXTENSIONS and name not in SUPPORTED_FILENAMES:
+                    continue
+            try:
+                # Preserve nanoseconds through the relay's JSON number conversion.
+                files.append((relative, str(entry.stat().st_mtime_ns)))
+            except OSError:
+                continue
+        return {'files': files, 'cursor': self.token}
+
+
 class VedaProxy:
     """Main proxy class handling JSON RPC requests for various operations."""
 
     def __init__(self, test_lsp_overrides=None):
         self.lsp = LSPManager(test_lsp_overrides=test_lsp_overrides)
         self.term = VedaProxy.TerminalManager()
+        self.directory_scan = None
         self.methods = {
             'get_file_attributes': self.get_file_attributes,
+            'scan_directory': self.scan_directory,
             'list_directory_recursive': self.list_directory_recursive,
             'get_file': self.get_file,
             'write_file': self.write_file,
@@ -1766,6 +1907,21 @@ class VedaProxy:
         
         return attributes
 
+    def scan_directory(self, path, filter_mode, cursor, priority):
+        # Only one file picker can be active. A new scan supersedes the old one.
+        if not cursor:
+            if self.directory_scan:
+                self.directory_scan.close()
+                self.directory_scan = None
+            self.directory_scan = DirectoryScan(path, filter_mode)
+        elif not self.directory_scan or self.directory_scan.token != cursor:
+            raise ValueError("Directory scan expired")
+        result = self.directory_scan.page(priority)
+        result['root'] = self.directory_scan.root
+        if not result['cursor']:
+            self.directory_scan = None
+        return result
+
     @log_proxy_method
     def list_directory_recursive(self, path: str, filter_mode: str = "supported") -> List[Dict[str, Any]]:
         """
@@ -1778,37 +1934,6 @@ class VedaProxy:
         Returns:
             List of file/directory information dictionaries with absolute paths
         """
-        # Define supported file extensions for programming languages we can edit
-        supported_extensions = {
-            # Python
-            '.py', '.pyw', '.pyi',
-            # Go
-            '.go', '.mod', '.sum',
-            # C/C++/Objective-C
-            '.c', '.h', '.m', '.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx', '.C', '.H',
-            # Shell scripts
-            '.sh', '.bash', '.zsh', '.fish', '.ksh', '.csh', '.tcsh',
-            # Makefiles and build files
-            '.mk', '.make',
-            # Common text formats and templates
-            '.txt', '.md', '.markdown', '.rst', '.yaml', '.yml', '.json', '.toml', '.ini', '.cfg', '.conf',
-            '.j2',  # Jinja2 templates
-            # Web files
-            '.html', '.htm', '.css', '.js', '.jsx', '.ts', '.tsx',
-            # LaTeX/TeX
-            '.tex', '.latex', '.sty', '.cls', '.dtx', '.ltx', '.bib', '.bbl', '.bst',
-            # Other programming languages (for future LSP support)
-            '.rs', '.java', '.rb', '.php', '.swift', '.kt', '.scala', '.clj',
-            # Configuration and documentation
-            '.xml', '.gitignore', '.dockerignore', '.env', '.properties',
-        }
-        
-        # Also include files without extensions that are commonly editable
-        supported_filenames = {
-            'Makefile', 'makefile', 'GNUmakefile', 'Dockerfile', 'docker-compose.yml',
-            'README', 'LICENSE', 'CHANGELOG', 'AUTHORS', 'CONTRIBUTORS',
-            '.bashrc', '.zshrc', '.vimrc', '.gitconfig', '.profile'
-        }
         directory_path = Path(path).expanduser().resolve()
         
         if not directory_path.exists():
@@ -1819,20 +1944,13 @@ class VedaProxy:
             
         entries = []
         
-        # Directories to skip for performance and relevance
-        skip_dirs = {
-            '.git', 'node_modules', '.cache', '.local', '.npm', '.cargo',
-            'target', 'dist', 'build', '__pycache__', '.venv', 'venv',
-            '.mypy_cache', '.pytest_cache', '.tox', 'coverage', '.coverage'
-        }
-        
         def _walk_directory(current_path: Path):
                 
             try:
                 for entry in current_path.iterdir():
                     try:
                         # Skip certain directories
-                        if entry.is_dir() and entry.name in skip_dirs:
+                        if entry.is_dir() and entry.name in SKIP_DIRS:
                             continue
                             
                         # Apply filter for files (always include directories)
@@ -1840,7 +1958,7 @@ class VedaProxy:
                             # Check if file extension or name is supported
                             ext = entry.suffix.lower()
                             name = entry.name
-                            if ext and ext not in supported_extensions and name not in supported_filenames:
+                            if ext and ext not in SUPPORTED_EXTENSIONS and name not in SUPPORTED_FILENAMES:
                                 continue
                             
                         # Create simplified file info for fuzzy listing
@@ -1866,9 +1984,6 @@ class VedaProxy:
                 logger.warning(f"Could not list directory {current_path}: {e}")
                 
         _walk_directory(directory_path)
-        
-        # Sort by modification time (newest first)
-        entries.sort(key=lambda x: x['mtime'], reverse=True)
         
         return entries
 

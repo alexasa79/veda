@@ -92,7 +92,9 @@ func (e *Editor) showHelp(args []string) error {
 	helpText.WriteString("ESC          - Clear search and virtual cursors\n\n")
 
 	helpText.WriteString("= File Operations =\n")
-	helpText.WriteString("Space s f    - Open file browser\n")
+	helpText.WriteString("s f          - Search files as they load, newest first\n")
+	helpText.WriteString("  Type a directory prefix like src/ to search that tree first.\n")
+	helpText.WriteString("  Tab toggles supported/all files. Ctrl+R rescans.\n")
 	helpText.WriteString("Ctrl+R       - Reload current file from disk or refresh Project Changes\n")
 	helpText.WriteString(":reload      - Load the rebuilt vd executable, preserving this session\n")
 	helpText.WriteString("s c          - Toggle diff against HEAD / editable working file at the corresponding line\n")

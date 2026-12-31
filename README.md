@@ -123,7 +123,12 @@ Each window can hold several buffers. `space v` splits vertically,
 `space 1..9` jumps to a window, `space tab` cycles, `space w left/right/c`
 moves the current buffer between windows, `space w f` toggles fullscreen, and
 `Ctrl+M` toggles zen mode. `space space` opens the buffer picker (which shows
-each buffer's window), and `space s f` opens the fuzzy file browser.
+each buffer's window), and `s f` opens the fuzzy file browser.
+
+You can search and open files as the directory scan runs. Veda scans
+shallow directories first and keeps the newest files at the top. Type a prefix
+like `src/` to prioritize that subtree.
+`Tab` toggles supported and all files. `Ctrl+R` starts a fresh scan.
 
 ## Code intelligence (LSP)
 

@@ -10,7 +10,6 @@ type FuzzyListOverlay struct {
 	widget            *widgets.FuzzyListWidget
 	onTextChanged     func(string)
 	contentUpdateChan <-chan []string
-	filterMode        string // "supported" or "all"
 }
 
 // NewFuzzyListOverlay creates a new fuzzy list overlay
@@ -19,18 +18,6 @@ func NewFuzzyListOverlay(widget *widgets.FuzzyListWidget, onTextChanged func(str
 		widget:            widget,
 		onTextChanged:     onTextChanged,
 		contentUpdateChan: contentUpdateChan,
-		filterMode:        "supported", // Default to supported files
-	}
-}
-
-// SetFilterMode sets the current filter mode
-func (flo *FuzzyListOverlay) SetFilterMode(mode string) {
-	flo.filterMode = mode
-	// Update the widget title to show current mode
-	if mode == "all" {
-		flo.widget.SetTitle("Files (All)")
-	} else {
-		flo.widget.SetTitle("Files (Supported)")
 	}
 }
 
@@ -47,7 +34,6 @@ func (flo *FuzzyListOverlay) CheckContentUpdates() {
 			// Update content and immediately apply current filter text
 			// so any text typed before results arrive is honored.
 			flo.widget.SetContent(newContent)
-			flo.widget.ApplyFilter()
 		default:
 			// No new content, continue
 		}
@@ -89,47 +75,15 @@ func (flo *FuzzyListOverlay) HandleEvent(event interface{}) (bool, string) {
 		case events.KeyPgDn:
 			flo.widget.MoveSelectionPageDown()
 		case events.KeyEnter:
-			// Return the selected item
-			selectedIndex := flo.widget.GetSelectedIndex()
-			if selectedIndex >= 0 {
-				// Get the raw (undecorated) selected item
-				content := flo.widget.GetContent()
-				if selectedIndex < len(content) {
-					// The widget tracks the raw line internally
-					raw := flo.widget.GetSelectedRawLine()
-					if keyEv.Modifiers&events.ModShift != 0 {
-						// Signal to editor that Shift+Enter was used
-						return true, "__SHIFT__\n" + raw
-					}
-					return true, raw
-				}
+			raw := flo.widget.GetSelectedRawLine()
+			if raw != "" && keyEv.Modifiers&events.ModShift != 0 {
+				return true, "__SHIFT__\n" + raw
 			}
-			return true, ""
+			return true, raw
 		case events.KeyEscape:
 			return true, ""
-		case events.KeyCtrlR:
-			// Signal refresh by returning a special token that editor will handle
-			return false, "__REFRESH__"
-		case events.KeyTab:
-			// Signal tab key to toggle filter mode
-			return false, "__TAB__"
-		case events.KeyRune:
-			switch keyEv.Rune {
-			default:
-				// Pass the key to the line editor
-				oldText := flo.widget.GetBottomEditor().GetText()
-				flo.widget.GetBottomEditor().HandleKey(keyEv)
-				newText := flo.widget.GetBottomEditor().GetText()
-				// If text changed, re-apply filter and notify callback
-				if oldText != newText {
-					flo.widget.ApplyFilter()
-					if flo.onTextChanged != nil {
-						flo.onTextChanged(newText)
-					}
-				}
-			}
 		default:
-			// Handle other keys for the line editor
+			// Handle text input for the line editor
 			oldText := flo.widget.GetBottomEditor().GetText()
 			flo.widget.GetBottomEditor().HandleKey(keyEv)
 			newText := flo.widget.GetBottomEditor().GetText()

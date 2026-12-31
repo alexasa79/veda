@@ -76,6 +76,9 @@ func (rs *RenderingState) CompleteOverlay(result string) {
 	rs.ClearOverlay()
 	// Opening a file can itself open a recovery dialog. Finish the previous
 	// overlay before performing the jump.
+	if picker, ok := overlay.(*filePicker); ok && result != "" {
+		picker.open(result)
+	}
 	if d, ok := overlay.(previewOverlay); ok && (result == "jump" || result == "file") {
 		d.jump(result)
 	}

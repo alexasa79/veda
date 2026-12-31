@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,7 +33,7 @@ const ProxyRequestTimeout = 10 * time.Second
 // ProxyVersion must match the version reported by the Python proxy script.
 // IMPORTANT: Increment this every time you change either this Go file
 // or the Python proxy implementation (veda-proxy.py). See CLAUDE.md.
-const ProxyVersion = "1.0.60"
+const ProxyVersion = "1.0.62"
 
 // StatusCallback is a function that receives status updates during connection
 type StatusCallback func(status string)
@@ -579,6 +582,66 @@ func (pm *ProxyManager) GetFileAttributes(path string) (*FileAttributes, error) 
 		LL.Info("Got attributes for %s in %v", path, duration)
 	}
 	return attrs, err
+}
+
+// DirectoryListing stores the resolved root once for all relative file paths.
+type DirectoryListing struct {
+	Root  string
+	Paths []string
+}
+
+type ScannedFile struct {
+	Path    string
+	MtimeNS int64
+}
+
+type DirectoryPage struct {
+	Root  string
+	Files []ScannedFile
+}
+
+// ScanDirectory returns relative file paths and a cursor for the next page.
+// An empty response cursor means the walk is complete.
+func (pm *ProxyManager) ScanDirectory(path, mode, cursor, priority string) (DirectoryPage, string, error) {
+	client, actualPath, err := pm.getClient(path)
+	if err != nil {
+		return DirectoryPage{}, "", err
+	}
+	response, err := client.sendRequestWithTimeout(JSONRPCRequest{
+		ID: client.getNextRequestID(), Method: "scan_directory",
+		Params: map[string]interface{}{"path": actualPath, "filter_mode": mode, "cursor": cursor, "priority": priority},
+	})
+	if err != nil {
+		return DirectoryPage{}, "", err
+	}
+	if msg, ok := response["error"].(string); ok && msg != "" {
+		return DirectoryPage{}, "", fmt.Errorf("directory scan: %s", msg)
+	}
+	result, _ := response["result"].(map[string]interface{})
+	items, ok := result["files"].([]interface{})
+	next, hasCursor := result["cursor"].(string)
+	root, _ := result["root"].(string)
+	if !ok || !hasCursor || root == "" {
+		return DirectoryPage{}, "", fmt.Errorf("invalid directory page")
+	}
+	files := make([]ScannedFile, len(items))
+	for i, item := range items {
+		fields, ok := item.([]interface{})
+		if !ok || len(fields) != 2 {
+			return DirectoryPage{}, "", fmt.Errorf("invalid directory entry")
+		}
+		path, _ := fields[0].(string)
+		timestamp, _ := fields[1].(string)
+		mtime, err := strconv.ParseInt(timestamp, 10, 64)
+		if err != nil || path == "" {
+			return DirectoryPage{}, "", fmt.Errorf("invalid directory entry")
+		}
+		files[i] = ScannedFile{Path: path, MtimeNS: mtime}
+	}
+	if host, _, remote := parseRemotePath(path); remote {
+		root = host + ":" + root
+	}
+	return DirectoryPage{Root: root, Files: files}, next, nil
 }
 
 // ListDirectoryRecursive lists directory contents recursively (supports HOST:PATH format)
@@ -1901,6 +1964,8 @@ func (c *Client) ListDirectoryRecursiveFiltered(path string, filterMode string) 
 					file.Size = int64(size)
 				}
 
+				file.Mtime, _ = fileMap["mtime"].(float64)
+
 				// Skip entries with missing required fields
 				if file.Name != "" && file.Type != "" {
 					files = append(files, file)
@@ -1908,6 +1973,9 @@ func (c *Client) ListDirectoryRecursiveFiltered(path string, filterMode string) 
 			}
 		}
 	}
+	slices.SortStableFunc(files, func(a, b FileInfo) int {
+		return cmp.Compare(b.Mtime, a.Mtime)
+	})
 	return files, nil
 }
 
