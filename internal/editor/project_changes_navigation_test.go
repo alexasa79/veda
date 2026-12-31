@@ -128,7 +128,7 @@ func TestProjectChangesGnNavigation(t *testing.T) {
 		t.Helper()
 		te.render()
 		if te.renderingState.IsOverlayActive() {
-			got := te.mockScreen.GetLine(3)
+			got := te.mockScreen.GetLine(2)
 			if !strings.Contains(got, "Project Changes "+project+" · File Changes "+file+" ") || !strings.Contains(got, "── "+d.relativePath()) {
 				t.Fatalf("wrong header: %q", got)
 			}

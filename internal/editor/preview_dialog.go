@@ -244,8 +244,9 @@ func (d *previewDialog) handleKey(ev *events.KeyEvent) (bool, string) {
 
 // The first header line shares the frame. Wrap long paths above the panes.
 func (d *previewDialog) layout(w, h int) (left, top, width, height int, header []string) {
-	left, top = max(1, w/16)+1, max(1, h/10)+1
-	width, height = w-2*left, h-2*top
+	// Center the frame in the editor area above the one-row status bar.
+	left, top = max(1, w/16)+1, max(1, h/10)
+	width, height = w-2*left, h-1-2*top
 	title, detail := d.owner.heading()
 	title = " " + title + " "
 	header = []string{title}

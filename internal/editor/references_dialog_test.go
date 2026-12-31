@@ -145,8 +145,8 @@ func TestReferencesDialogPreview(t *testing.T) {
 	if d.refs.CurrentIndex != 1 || d.labels[0] != "a/main.go:2" || d.labels[1] != "b/main.go:23" {
 		t.Fatalf("wrong selection/labels: %d %v", d.refs.CurrentIndex, d.labels)
 	}
-	if !strings.Contains(te.mockScreen.GetLine(3), "func caller()") {
-		t.Fatalf("missing pinned context: %q", te.mockScreen.GetLine(3))
+	if !strings.Contains(te.mockScreen.GetLine(2), "func caller()") {
+		t.Fatalf("missing pinned context: %q", te.mockScreen.GetLine(2))
 	}
 	p := d.preview
 	if p.CurrentBuffer() == target || !p.CurrentBuffer().IsReadOnly || !strings.Contains(p.CurrentBuffer().Rope.String(), "unsaved") {
@@ -261,18 +261,18 @@ func TestReferencesDialogDimsBackground(t *testing.T) {
 
 func TestReferencesDialogRelativePath(t *testing.T) {
 	te, d := openTestReferences(t)
-	if !strings.Contains(te.mockScreen.GetLine(2), "b/main.go") || strings.Contains(te.mockScreen.GetLine(2), "/project/") {
-		t.Fatalf("path should be relative to /project: %q", te.mockScreen.GetLine(2))
+	if !strings.Contains(te.mockScreen.GetLine(1), "b/main.go") || strings.Contains(te.mockScreen.GetLine(1), "/project/") {
+		t.Fatalf("path should be relative to /project: %q", te.mockScreen.GetLine(1))
 	}
 	d.base = "/"
 	te.render()
-	if !strings.Contains(te.mockScreen.GetLine(2), "project/b/main.go") {
-		t.Fatalf("missing selected path: %q", te.mockScreen.GetLine(2))
+	if !strings.Contains(te.mockScreen.GetLine(1), "project/b/main.go") {
+		t.Fatalf("missing selected path: %q", te.mockScreen.GetLine(1))
 	}
 	te.PressKey(events.KeyUp, 0)
 	te.render()
-	if !strings.Contains(te.mockScreen.GetLine(2), "project/a/main.go") {
-		t.Fatalf("path did not follow selection: %q", te.mockScreen.GetLine(2))
+	if !strings.Contains(te.mockScreen.GetLine(1), "project/a/main.go") {
+		t.Fatalf("path did not follow selection: %q", te.mockScreen.GetLine(1))
 	}
 	d.base = "dev:/project/src"
 	d.path = "dev:/project/lib/deeply/nested/package/main.go"
@@ -340,13 +340,13 @@ func TestReferencesDialogResize(t *testing.T) {
 	te, d := openTestReferences(t)
 	te.PressKey(events.KeyTab, 0)
 	for _, size := range []struct{ width, height, marginX, marginY int }{
-		{20, 12, 1, 1}, {34, 20, 2, 2}, {100, 20, 6, 2}, {160, 40, 10, 4},
+		{20, 12, 1, 0}, {34, 20, 2, 1}, {100, 20, 6, 1}, {100, 21, 6, 1}, {160, 40, 10, 3},
 	} {
 		width, height := size.width, size.height
 		te.mockScreen.SetSize(width, height)
 		te.handleTestEvent(events.NewResizeEvent(width, height))
 		tl, _ := te.mockScreen.GetCell(size.marginX, size.marginY)
-		br, _ := te.mockScreen.GetCell(width-size.marginX-1, height-size.marginY-1)
+		br, _ := te.mockScreen.GetCell(width-size.marginX-1, te.getStatusBarY()-size.marginY-1)
 		if tl != '╭' || br != '╯' {
 			t.Fatalf("dialog not centered at %dx%d", width, height)
 		}
@@ -404,14 +404,14 @@ func TestReferencesDialogNestedLists(t *testing.T) {
 	te.showReferences(inner)
 	te.PressKey(events.KeyPgDn, 0)
 	te.render()
-	if inner.FirstVisible == 0 || inner.CurrentIndex != 14 {
+	if inner.FirstVisible == 0 || inner.CurrentIndex != 15 {
 		t.Fatalf("failed to page the list: top=%d index=%d", inner.FirstVisible, inner.CurrentIndex)
 	}
 	te.PressKey(events.KeyEnter, 0)
 	te.TypeKeys("g,")
 	te.render()
 	reopened := te.renderingState.GetOverlay().(*referencesDialog)
-	if reopened.refs.SymbolName != "bar" || reopened.refs.FirstVisible != inner.FirstVisible || reopened.refs.CurrentIndex != 14 {
+	if reopened.refs.SymbolName != "bar" || reopened.refs.FirstVisible != inner.FirstVisible || reopened.refs.CurrentIndex != 15 {
 		t.Fatal("did not restore the inner list")
 	}
 	te.TypeKeys("q")
