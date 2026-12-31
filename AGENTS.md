@@ -8,7 +8,12 @@ This file provides guidance to AI agents when working with code in this reposito
 - Keep your explanations simple. Speak in plain language. Give examples.
 - Keep your answers short and to the point.
 - Do not commit the code to git without explicit request.
-- Before every commit, run `make test`. Do not commit unless all tests pass. A regression test and its corresponding fix must be included in the same commit; never commit a revision with a known failing test.
+- Run `make test` after the last change to code, tests, or build inputs. Reuse
+  a verified passing result for that same revision, even across sessions.
+  Do not rerun the suite just to commit or push. If you cannot verify a
+  passing result for the code being committed, run `make test` before committing.
+- Keep each regression test and its fix in the same commit. Never commit a
+  revision with a known failing test.
 - Do not make changes to the code without explicit request.
 - For safety guards, prefer asserting the condition cannot happen using utils.Assert instead of adding alternate code paths.
 - Invariants are checked by a single, quick runInvariants function on every command; it covers the global always-true set for the active window/buffer, and any additional invariant checks should be dedicated functions.
@@ -266,7 +271,7 @@ Some tests require LSP servers to be installed and available on the test machine
 - **Development with unit tests**: Use unit tests to develop and test the code
   - Add new unit tests for every new feature
   - Everything can be tested with unit tests
-  - Make sure ALL unit tests pass before concluding any work
+  - Before concluding work, verify that all unit tests pass using the rule above.
 
 ## Operational Guidelines
 - You are not allowed to leave the root directory of the project. All commands, experiments, everything you do, must be done in the root directory of the project.
