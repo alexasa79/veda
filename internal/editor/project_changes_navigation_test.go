@@ -143,7 +143,11 @@ func TestProjectChangesGnNavigation(t *testing.T) {
 	assertProgress("2/3", "2/2")
 	te.TypeKeys("gn")
 	assertProgress("1/3", "1/2")
-	te.PressKey(events.KeyTab, 0)
+	te.PressKey(events.KeyRight, 0)
+	if !d.codeFocus {
+		t.Fatal("Right should focus the selected file's diff")
+	}
+	AssertPreviewAt(t, d, 9, 0, "A 10")
 	te.TypeKeys("gn")
 	AssertPreviewAt(t, d, 90, 0, "A 90")
 	assertProgress("2/3", "2/2")

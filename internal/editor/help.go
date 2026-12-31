@@ -154,7 +154,8 @@ func (e *Editor) showHelp(args []string) error {
 
 	helpText.WriteString("= Project Changes =\n")
 	helpText.WriteString("s C          - List changed files and preview the unified diff against HEAD\n")
-	helpText.WriteString("Arrows, PgUp/PgDn - Select a file or scroll the preview. Tab switches panes\n")
+	helpText.WriteString("Up/Down, PgUp/PgDn - Select a file or scroll the preview\n")
+	helpText.WriteString("Right        - Focus the preview from the list. Tab switches panes\n")
 	helpText.WriteString("Progress     - Current change across the project and within this file\n")
 	helpText.WriteString("Header       - Selected path and, when space allows, ✓ staged, + added, - deleted, ≋ modified\n")
 	helpText.WriteString("gn/gp        - Next/previous change in the preview. f<char> finds a character\n")
@@ -167,7 +168,7 @@ func (e *Editor) showHelp(args []string) error {
 	helpText.WriteString("= References Dialog =\n")
 	helpText.WriteString("gr           - Preview references, starting with the first other occurrence\n")
 	helpText.WriteString("Arrows, PgUp/PgDn - Select a reference or browse the read-only code\n")
-	helpText.WriteString("Tab          - Switch between the list and code\n")
+	helpText.WriteString("Right        - Focus the preview from the list. Tab switches panes\n")
 	helpText.WriteString("yw, yiw, yy  - Copy a word, inner word or line from the focused preview\n")
 	helpText.WriteString(":            - Run an editor command from either pane (Esc cancels)\n")
 	helpText.WriteString("Enter        - Jump to the selected reference from either pane\n")

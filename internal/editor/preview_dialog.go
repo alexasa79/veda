@@ -287,6 +287,9 @@ func (d *previewDialog) move(key events.Key) {
 		_, _, _, height, _ := d.layout(d.editor.screen.Size())
 		i := *d.index
 		switch key {
+		case events.KeyRight:
+			d.codeFocus = len(d.labels) > 0
+			return
 		case events.KeyUp:
 			i--
 		case events.KeyDown:

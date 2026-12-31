@@ -164,7 +164,14 @@ func TestReferencesDialogPreview(t *testing.T) {
 	if d.preview.CurrentBuffer().CursorIterator.LineNumber() != 23 {
 		t.Fatal("preview did not follow list")
 	}
-	te.PressKey(events.KeyTab, 0)
+	te.PressKey(events.KeyRight, 0)
+	if !d.codeFocus || d.preview.CurrentBuffer().CursorX != 1 {
+		t.Fatal("Right should focus the selected reference without moving the cursor")
+	}
+	te.PressKey(events.KeyRight, 0)
+	if d.preview.CurrentBuffer().CursorX != 2 {
+		t.Fatal("Right in the preview should move the cursor")
+	}
 	te.PressKey(events.KeyPgUp, 0)
 	te.TypeKeys("idx")
 	te.render()

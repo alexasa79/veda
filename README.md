@@ -157,8 +157,9 @@ changed diff backgrounds take precedence.
   groups within the selected file. Both counters advance with `gn`
   and wrap within the current file. A check mark indicates staged changes.
   Press `Ctrl+R` to refresh the list.
-- `Tab` switches between the list and preview. Use `gn` and `gp` to move
-  between changes and `f<char>` to find a character on the current line.
+- `Right` focuses the preview from the list. `Tab` switches panes.
+  Use `gn` and `gp` to move between changes and `f<char>` to find a
+  character on the current line.
   The gutter shows `−` beside the original line number for removals and
   `+` beside the working file line number for additions.
 - From either pane, `Enter` opens the side-by-side diff and `s c` opens the
